@@ -498,6 +498,72 @@ body.ytnp #np{overflow-y:auto}
   background:var(--surface2);border:1px solid var(--glass-border);
   padding:16px;border-radius:18px;max-height:50vh;overflow-y:auto;text-align:center;
 }
+/* ColorOS Glass x Spotify Bento Widgets & Studio */
+.wgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 6px}
+.bw{
+  position:relative;overflow:hidden;border-radius:24px;padding:13px;text-align:left;
+  background:var(--glass);
+  backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);
+  border:1px solid var(--glass-border);
+  box-shadow:var(--shadow),inset 0 1px 0 var(--glass-hi);
+  display:flex;flex-direction:column;justify-content:space-between;min-height:132px;
+}
+.bw::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(circle at 12% 8%,rgba(255,255,255,.20),transparent 58%);
+}
+.bw.wide{grid-column:1 / -1;min-height:auto;flex-direction:row;align-items:center;gap:11px;padding:11px 12px}
+.bw-pill{border-radius:999px;background:var(--glass-strong)}
+.bw-tag{
+  display:inline-flex;align-items:center;gap:5px;width:fit-content;
+  font-size:10px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;
+  padding:3px 9px;border-radius:999px;
+  background:var(--surface2);border:1px solid var(--glass-line);color:var(--muted);
+}
+.bw-tag.live{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+.bw h3{font-size:15px;font-weight:800;margin:8px 0 2px;line-height:1.15}
+.bw small{font-size:11.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bw-collage{display:grid;grid-template-columns:1fr 1fr;gap:3px;width:46px;height:46px;border-radius:13px;overflow:hidden;flex:none;box-shadow:0 6px 14px rgba(0,0,0,.22)}
+.bw-collage span{display:block;background-size:cover;background-position:center}
+.bw-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.bw-go{
+  width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,var(--accent),#7A4DFF);
+  box-shadow:0 6px 14px var(--accent-glow),inset 0 1px 0 rgba(255,255,255,.35);
+}
+.bw-go svg.i{width:16px;height:16px}
+.bw-ctrls{
+  display:flex;align-items:center;gap:2px;flex:none;padding:3px 5px;border-radius:999px;
+  background:var(--surface2);border:1px solid var(--glass-line);
+}
+.bw-ctrls .ib{width:32px;height:32px}
+.bw-ctrls .ib svg.i{width:16px;height:16px}
+.bw-ctrls .play{width:36px;height:36px}
+.bw-ctrls .play svg.i{width:16px;height:16px}
+.bw-prog{height:3px;border-radius:3px;background:var(--glass-line);overflow:hidden;margin-top:6px}
+.bw-prog i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#00D2FF);border-radius:3px}
+.wstudio-list{display:flex;flex-direction:column;gap:12px;margin:10px 0 16px}
+.ws-card{
+  border-radius:24px;padding:14px;background:var(--glass);
+  border:1px solid var(--glass-border);
+  box-shadow:0 10px 26px rgba(0,0,0,.16),inset 0 1px 0 var(--glass-hi);
+}
+.ws-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ws-head b{font:800 15px var(--display);display:block}
+.ws-head small{font-size:12px;display:block}
+.ws-mock{
+  border-radius:20px;padding:10px 12px;position:relative;overflow:hidden;
+  background:linear-gradient(135deg,rgba(23,29,52,.86),rgba(11,14,26,.94));
+  border:1px solid rgba(255,255,255,.22);color:#F3F5FF;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22);
+}
+.ws-mock.pill{border-radius:999px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px}
+.ws-mock-row{display:flex;align-items:center;gap:10px}
+.ws-mock-art{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#00D2FF,#2E6BFF,#8B4DFF);flex:none;display:grid;place-items:center;font:800 15px var(--display);color:#fff}
+.ws-mock-dots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.ws-mock-dot{border-radius:12px;padding:7px 4px;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.14);text-align:center;font-size:10px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-pin{min-height:36px;padding:0 14px;font-size:12.5px}
+
 @media (prefers-reduced-motion:reduce){body.playing .disc,.eq i,.orb{animation:none}#np,#np.open{transition:none}}
 
 /* Splash Screen (ColorOS Glass Glow) */
@@ -1430,15 +1496,126 @@ function row(t,ctx){
 const rows=(ids,ctx)=>ids.map(byId).filter(Boolean).map(t=>row(t,ctx)).join("");
 const disc=t=>`<div class="disc" aria-hidden="true"><div class="lbl" style="${t?covStyle(t):"background:linear-gradient(135deg,var(--accent),#8B4DFF)"}">${artUrl(t)?"":t?esc(t.title.trim().charAt(0).toUpperCase()):"B"}</div></div>`;
 
+function bwgArtBox(t){
+  const u=artUrl(t);
+  return u?`background-image:url(${u})`:`background:linear-gradient(135deg,hsl(${hue(t.title)} 78% 54%),hsl(${(hue(t.title)+55)%360} 75% 36%))`;
+}
+
+function renderBentoWidgets(){
+  const pool=[...recents.map(byId),...STARTERS].filter(Boolean);
+  const uniq=[];
+  for(const t of pool){if(!uniq.some(x=>x.id===t.id))uniq.push(t);if(uniq.length>=4)break}
+  const active=cur||uniq[0]||STARTERS[0];
+  const d=curDur(),c=curTime();
+  const pct=(cur&&isFinite(d)&&d>0)?Math.min(100,Math.max(0,(c/d)*100)):36;
+  const offCnt=offlineList().length;
+  const playTarget=offCnt?offlineList()[0]:STARTERS[0];
+  const playCtx=offCnt?"dl":"starter";
+  const collage=uniq.slice(0,4).map(t=>`<span style="${bwgArtBox(t)}"></span>`).join("");
+
+  return `<div class="sec"><h2>ColorOS Glass Widgets</h2><button class="link" data-act="widgets">Add to Home</button></div>
+  <div class="wgrid">
+    <div class="bw">
+      <div class="bw-top">
+        <div class="bw-collage">${collage}</div>
+        <button class="bw-go" data-act="mixplay" aria-label="Play Quick Mix">${ic("play")}</button>
+      </div>
+      <div>
+        <h3>Spotify Mix</h3>
+        <small>${uniq.slice(0,2).map(t=>esc(t.title)).join(" · ")}</small>
+      </div>
+    </div>
+    <div class="bw">
+      <div class="bw-top">
+        <span class="bw-tag live">${offCnt?"● Offline Ready":"● ColorOS Hi-Fi"}</span>
+        <button class="bw-go" data-act="play" data-id="${playTarget.id}" data-ctx="${playCtx}" aria-label="Instant Play">${ic("play")}</button>
+      </div>
+      <div>
+        <h3>${offCnt?`${offCnt} Saved Offline`:`${played} Plays`}</h3>
+        <small>${offCnt?"Instant play without net":"Tap for instant HD vibe"}</small>
+      </div>
+    </div>
+    <div class="bw wide bw-pill">
+      <button class="rowmain" style="padding:0" data-act="${cur?"npopen":"play"}" data-id="${active.id}" data-ctx="starter">
+        ${cov(active)}
+        <span class="meta"><b>${esc(active.title)}</b><small>${esc(active.artist)}</small>
+          <span class="bw-prog"><i style="width:${pct.toFixed(1)}%"></i></span>
+        </span>
+      </button>
+      <div class="bw-ctrls">
+        <button class="ib" data-act="prev" aria-label="Previous">${ic("prev")}</button>
+        <button class="play" data-act="toggle" aria-label="${cur&&!isPaused()?"Pause":"Play"}">${ic(cur&&!isPaused()?"pause":"play")}</button>
+        <button class="ib" data-act="next" aria-label="Next">${ic("next")}</button>
+      </div>
+    </div>
+    <button class="bw wide" data-act="widgets" style="padding:12px 14px">
+      <span class="bw-tag live">4 Widgets</span>
+      <span class="meta"><b>Add ColorOS × Spotify Home Widgets</b><small>4×1 Pill · 4×2 Card · 2×2 Glass Tile · Quick Mix Hub</small></span>
+      <span class="link" style="white-space:nowrap">Pin ›</span>
+    </button>
+  </div>`;
+}
+
+function openWidgetsStudio(){
+  const canPin=!!(window.BeatnestAndroid&&window.BeatnestAndroid.pinWidget);
+  const pinBtn=(type,label)=>canPin
+    ? `<button class="btn primary ws-pin" data-act="pinw" data-id="${type}">+ Add to Home</button>`
+    : `<span class="bw-tag">APK Widget</span>`;
+  const active=cur||STARTERS[0];
+  const slots=STARTERS.slice(0,4).map(t=>`<div class="ws-mock-dot">${esc(t.title)}</div>`).join("");
+
+  sheet(`<h3>ColorOS Glass Widgets</h3>
+  <p>4 Spotify-style Aquamorphic Glass widgets for your Android home screen.${canPin?" Tap <b>+ Add to Home</b> to place directly on your launcher.":" Install Beatnest APK to pin these to your home screen."}</p>
+  <div class="wstudio-list">
+    <div class="ws-card">
+      <div class="ws-head"><div><b>ColorOS Glass Pill (4×1)</b><small>Slim capsule with progress &amp; controls</small></div>${pinBtn("pill","Pill")}</div>
+      <div class="ws-mock pill">
+        <div class="ws-mock-row"><div class="ws-mock-art">B</div><div><b style="font-size:13px;display:block">${esc(active.title)}</b><small style="color:#B0B8D8;font-size:11px">${esc(active.artist)}</small></div></div>
+        <div style="display:flex;gap:8px;align-items:center;font-size:12px;background:rgba(255,255,255,.12);padding:5px 10px;border-radius:999px">⏮ <b>▶</b> ⏭</div>
+      </div>
+    </div>
+    <div class="ws-card">
+      <div class="ws-head"><div><b>Spotify × ColorOS Card (4×2)</b><small>Dynamic blurred art, timeline, like &amp; shuffle</small></div>${pinBtn("card","Card")}</div>
+      <div class="ws-mock">
+        <div class="ws-mock-row" style="justify-content:space-between">
+          <div class="ws-mock-row"><div class="ws-mock-art" style="width:44px;height:44px">B</div><div><b style="font-size:13.5px;display:block">${esc(active.title)}</b><small style="color:#B0B8D8;font-size:11px">${esc(active.artist)}</small></div></div>
+          <span>♡</span>
+        </div>
+        <div class="bw-prog" style="margin:9px 0 8px;background:rgba(255,255,255,.18)"><i style="width:42%"></i></div>
+        <div style="display:flex;justify-content:space-around;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.10);font-size:13px">🔀 ⏮ <b>▶</b> ⏭ 🔍</div>
+      </div>
+    </div>
+    <div class="ws-card">
+      <div class="ws-head"><div><b>ColorOS Square Tile (2×2)</b><small>Compact Control-Center style glass tile</small></div>${pinBtn("tile","Tile")}</div>
+      <div class="ws-mock" style="max-width:190px;margin:0 auto">
+        <div class="ws-mock-row" style="justify-content:space-between;margin-bottom:8px"><div class="ws-mock-art" style="width:36px;height:36px">B</div><span>♡</span></div>
+        <b style="font-size:13px;display:block">${esc(active.title)}</b><small style="color:#B0B8D8;font-size:11px;display:block;margin-bottom:6px">${esc(active.artist)}</small>
+        <div style="display:flex;justify-content:space-around;padding:4px;border-radius:999px;background:rgba(255,255,255,.10);font-size:12px">⏮ <b>▶</b> ⏭</div>
+      </div>
+    </div>
+    <div class="ws-card">
+      <div class="ws-head"><div><b>Spotify Quick Mix Hub (4×2)</b><small>Mini bar + 4 one-tap quick play tiles</small></div>${pinBtn("hub","Hub")}</div>
+      <div class="ws-mock">
+        <div class="ws-mock-row" style="justify-content:space-between;padding:5px 8px;border-radius:999px;background:rgba(255,255,255,.10)">
+          <span style="font-size:12px;font-weight:700">▶ ${esc(active.title)}</span><span style="font-size:12px">⏭ 🔍</span>
+        </div>
+        <div class="ws-mock-dots">${slots}</div>
+      </div>
+    </div>
+  </div>
+  <div class="btns"><button class="btn ghost" data-act="close">Done</button></div>`);
+}
+
 function renderHome(){
   const rec=recents.filter(byId);
-  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.6 FREE</span></div>`;
+  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.7 FREE</span></div>`;
   if(!navigator.onLine)h+=`<div class="off-banner">● Offline Mode — Apne Downloads bina internet suno</div>`;
   if(cur){
     h+=`<div class="hero">${disc(cur)}<h2>${esc(cur.title)}</h2><p>${esc(cur.artist)}</p><div class="btns"><button class="btn primary" data-act="npopen">Open player</button><button class="btn ghost" data-act="toggle">${isPaused()?"Resume":"Pause"}</button></div></div>`;
   }else{
     h+=`<div class="hero">${disc(STARTERS[0])}<h2>Your music, crystal clear</h2><p>Direct HD Audio Streaming + YouTube + Offline MP3s in Liquid Glass.</p><div class="btns"><button class="btn primary" data-act="play" data-id="${STARTERS[0].id}" data-ctx="starter">${ic("play")} Play Hits</button><button class="btn ghost" data-act="add">${ic("plus")} Add MP3s</button><button class="btn ghost" data-act="tab" data-id="search">Search</button></div></div>`;
   }
+  h+=renderBentoWidgets();
   h+=`<div class="sec"><h2>Quick Vibes</h2></div>
       <div class="chips">
         <button class="chip" data-act="quickq" data-q="Arijit Singh">❤️ Arijit</button>
@@ -1515,12 +1692,13 @@ function renderMe(){
   <div class="glass-box">
     <div class="panelrow"><span>Theme</span><div class="opts">${o("theme","auto","Auto",th==="auto")}${o("theme","light","Light",th==="light")}${o("theme","dark","Dark",th==="dark")}${o("theme","amoled","AMOLED",th==="amoled")}</div></div>
     <div class="panelrow"><span>Accent</span><div class="opts">${o("accent","blue","Blue",ac==="blue")}${o("accent","green","Green",ac==="green")}${o("accent","violet","Violet",ac==="violet")}${o("accent","rose","Rose",ac==="rose")}</div></div>
+    <div class="panelrow"><span>Home Screen Widgets<br><small>4 ColorOS Glass × Spotify styles</small></span><button class="btn primary" data-act="widgets">Open</button></div>
     <div class="panelrow"><span>Sleep timer<br><small>${sleepAt?"Stops in ~"+Math.max(1,Math.round((sleepAt-Date.now())/60000))+" min":"Off"}</small></span><button class="btn ghost" data-act="sleep">${ic("moon")} Set</button></div>
     <div class="panelrow"><span>Offline downloads<br><small>${offlineList().length} songs · ${fmtMB(totalOfflineBytes())}</small></span><button class="btn ghost" data-act="opendls">Manage</button></div>
     <div class="panelrow"><span>Play history</span><button class="btn ghost" data-act="clearhist">Clear</button></div>
     <div class="panelrow"><span>Reset app<br><small>Clears saved songs &amp; settings</small></span><button class="btn ghost" data-act="reset">Reset</button></div>
   </div>
-  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.6 ColorOS Glass (Free Edition) · Fixed YT Engine + Direct API · Developed by Himanshu Mishra</small></p>`;
+  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.7 ColorOS Glass (Free Edition) · Fixed YT Engine + Direct API · Developed by Himanshu Mishra</small></p>`;
   $("#v-me").innerHTML=h;
 }
 function renderMini(){
@@ -1562,12 +1740,85 @@ function renderNP(){
   ${next.length?`<div class="sec"><h2>Up next</h2></div>${rows(next,"queue")}`:""}`;
   tick();
 }
+let lastBridgeSig="",lastBridgeTs=0,bnBootDone=false,bnQueuedCmd=null;
+function syncAndroidBridge(force=false){
+  if(!(window.BeatnestAndroid&&window.BeatnestAndroid.syncWidgetState))return;
+  window.__bnFullWidgetSync=true;
+  const t=cur||STARTERS[0];
+  const playing=!!(cur&&!isPaused());
+  const d=cur?curDur():268;
+  const c=cur?curTime():0;
+  const durMs=(isFinite(d)&&d>0)?Math.round(d*1000):(cur?0:268000);
+  const posMs=(isFinite(c)&&c>0)?Math.round(c*1000):0;
+  const liked=t?favs.includes(t.id):false;
+  const offline=cur?isDownloaded(cur):false;
+  const th=store.get("theme","auto"),ac=store.get("accent","blue");
+  const pool=[...recents,...STARTERS.map(x=>x.id),...offlineList().map(x=>x.id)];
+  const quick=[];const seen=new Set();
+  for(const qid of pool){
+    if(seen.has(qid))continue;
+    const item=byId(qid);if(!item)continue;
+    seen.add(qid);
+    quick.push({id:item.id,title:item.title,artist:item.artist,artUrl:artUrl(item),ctx:recents.includes(item.id)?"recent":(item.offline?"dl":"starter")});
+    if(quick.length>=4)break;
+  }
+  const sig=[playing?1:0,t?t.id:"",t?t.title:"",t?t.artist:"",liked?1:0,offline?1:0,shuffle?1:0,th,ac,quick.map(x=>x.id).join(",")].join("|");
+  const now=Date.now();
+  if(!force&&sig===lastBridgeSig&&(!playing||now-lastBridgeTs<1500))return;
+  lastBridgeSig=sig;lastBridgeTs=now;
+  try{
+    window.BeatnestAndroid.syncWidgetState(JSON.stringify({
+      playing,
+      id:t?t.id:"st-kesariya",
+      title:t?t.title:"BEATNEST",
+      artist:t?t.artist:"Tap Play to stream",
+      artUrl:t?artUrl(t):"",
+      liked,
+      offline,
+      shuffle,
+      progressMs:posMs,
+      durationMs:durMs,
+      theme:th,
+      accent:ac,
+      quickTracks:quick
+    }));
+  }catch(e){}
+}
+
+window.__bnWidgetCmd=function(cmd,arg1,arg2){
+  if(!bnBootDone){bnQueuedCmd=[cmd,arg1,arg2];return}
+  const sp=document.getElementById("splash-screen");
+  if(cmd==="toggle")toggle();
+  else if(cmd==="next"){if(!cur){const f=all()[0];f&&playTrack(f.id,"starter")}else step(1)}
+  else if(cmd==="prev"){if(!cur){const f=all()[0];f&&playTrack(f.id,"starter")}else step(-1)}
+  else if(cmd==="like"){
+    const targetId=cur?cur.id:STARTERS[0].id;
+    saveOnline(targetId);
+    favs=favs.includes(targetId)?favs.filter(x=>x!==targetId):favs.concat(targetId);
+    store.set("favs",favs);render();syncAndroidBridge(true);
+  }else if(cmd==="shuffle"){
+    shuffle=!shuffle;store.set("shuffle",shuffle);renderNP();syncAndroidBridge(true);
+  }else if(cmd==="playTrack"){
+    if(sp)sp.classList.add("hide-splash");
+    if(arg1)playTrack(arg1,arg2||"starter");
+  }else if(cmd==="open"){
+    if(sp)sp.classList.add("hide-splash");
+    closeSheet();
+    if(arg1==="search"){tab="search";setNP(false);render();setTimeout(()=>$("#q")&&$("#q").focus(),120)}
+    else if(arg1==="widgets"){tab="home";setNP(false);render();openWidgetsStudio()}
+    else if(arg1==="np"&&cur){setNP(true);renderNP()}
+    else{tab="home";render()}
+  }
+};
+
 function tick(){
   const d=curDur(),c=curTime();
   if(!isFinite(d)||!d)return;
   const p=c/d,mp=$("#mprog");if(mp)mp.style.width=(p*100)+"%";
+  const bp=$("#v-home .bw-prog i");if(bp)bp.style.width=(p*100)+"%";
   const s=$("#seek");if(s&&!seeking)s.value=p*1000;
   const tc=$("#tcur"),td=$("#tdur");if(tc)tc.textContent=fmt(c);if(td)td.textContent=fmt(d);
+  syncAndroidBridge(false);
 }
 function render(){
   document.body.classList.toggle("playing",!!cur&&!isPaused());syncYT();
@@ -1578,14 +1829,15 @@ function render(){
     if(k===tab)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   });
   $("#sic").innerHTML=ic("search");
+  syncAndroidBridge(false);
 }
 function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,3000)}
 function sheet(html){const s=$("#sheet");s.innerHTML=`<div class="scrim" data-act="close"></div><div class="panel" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;s.hidden=false;const f=s.querySelector("input,button.lrow,.btn");if(f)f.focus()}
 function closeSheet(){const s=$("#sheet");s.hidden=true;s.innerHTML=""}
 
 /* ---------- actions ---------- */
-function setTheme(v){store.set("theme",v);const r=document.documentElement;v==="auto"?r.removeAttribute("data-theme"):r.setAttribute("data-theme",v)}
-function setAccent(v){store.set("accent",v);const r=document.documentElement;v==="blue"?r.removeAttribute("data-accent"):r.setAttribute("data-accent",v)}
+function setTheme(v){store.set("theme",v);const r=document.documentElement;v==="auto"?r.removeAttribute("data-theme"):r.setAttribute("data-theme",v);syncAndroidBridge(true)}
+function setAccent(v){store.set("accent",v);const r=document.documentElement;v==="blue"?r.removeAttribute("data-accent"):r.setAttribute("data-accent",v);syncAndroidBridge(true)}
 function setSleep(min){
   clearTimeout(sleepTimer);sleepAt=0;
   if(min){sleepAt=Date.now()+min*60000;sleepTimer=setTimeout(()=>{doPause();sleepAt=0;toast("Sleep timer ended");render()},min*60000);toast("Music will stop in "+min+" min")}
@@ -1637,11 +1889,14 @@ document.addEventListener("click",e=>{
     case"quickq":tab="search";render();$("#q").value=b.dataset.q;doOnlineSearch();break;
     case"dosearch":doOnlineSearch();break;
     case"play":playTrack(id,b.dataset.ctx,b.dataset.ctx==="yt");break;
+    case"mixplay":{const pool=[...recents.map(byId),...STARTERS].filter(Boolean);const pick=pool[Math.floor(Math.random()*Math.min(pool.length,STARTERS.length))]||STARTERS[0];if(pick){shuffle=true;store.set("shuffle",true);playTrack(pick.id,recents.includes(pick.id)?"recent":"starter")}break}
+    case"widgets":openWidgetsStudio();break;
+    case"pinw":if(window.BeatnestAndroid&&window.BeatnestAndroid.pinWidget){window.BeatnestAndroid.pinWidget(id)}else{toast("Beatnest APK me Android Home screen par widget add karein.")}break;
     case"mode":if(cur&&cur.yt)playTrack(cur.id,"queue",!playingYT);break;
     case"toggle":toggle();break;
     case"next":step(1);break;
     case"prev":step(-1);break;
-    case"shuffle":shuffle=!shuffle;store.set("shuffle",shuffle);renderNP();break;
+    case"shuffle":shuffle=!shuffle;store.set("shuffle",shuffle);renderNP();syncAndroidBridge(true);break;
     case"repeat":repeat=(repeat+1)%3;store.set("repeat",repeat);renderNP();break;
     case"artmode":vinylMode=!vinylMode;renderNP();break;
     case"speed":cycleSpeed();break;
@@ -1733,6 +1988,9 @@ window.addEventListener("offline",()=>{toast("Offline Mode — Downloads bina in
   }
 
   render();
+  bnBootDone=true;
+  syncAndroidBridge(true);
+  if(bnQueuedCmd){const c=bnQueuedCmd;bnQueuedCmd=null;window.__bnWidgetCmd(c[0],c[1],c[2])}
   preloadYTScript();
   fbInit();
 

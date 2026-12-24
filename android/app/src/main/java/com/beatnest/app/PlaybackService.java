@@ -5,8 +5,11 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -21,11 +24,31 @@ public class PlaybackService extends Service {
     public static final String ACTION_STOP = "com.beatnest.app.action.STOP";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_ARTIST = "artist";
+    public static final String EXTRA_ART_URL = "art_url";
 
     private static final String CHANNEL_ID = "beatnest_playback";
     private static final int NOTIF_ID = 1001;
 
+    private static volatile boolean serviceRunning = false;
     private PowerManager.WakeLock wakeLock;
+    private String lastTitle = "BEATNEST";
+    private String lastArtist = "Playing music";
+    private String lastArtUrl = "";
+
+    public static void refreshFromState(Context ctx) {
+        if (!serviceRunning) return;
+        BeatnestStateStore.WidgetState s = BeatnestStateStore.load(ctx);
+        if (!s.playing) return;
+        Intent i = new Intent(ctx, PlaybackService.class);
+        i.setAction(ACTION_START);
+        i.putExtra(EXTRA_TITLE, s.title);
+        i.putExtra(EXTRA_ARTIST, s.artist);
+        i.putExtra(EXTRA_ART_URL, s.artUrl);
+        try {
+            ctx.startService(i);
+        } catch (Throwable ignored) {
+        }
+    }
 
     @Override
     public void onCreate() {
@@ -43,43 +66,79 @@ public class PlaybackService extends Service {
 
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
         String artist = intent != null ? intent.getStringExtra(EXTRA_ARTIST) : null;
-        if (title == null || title.trim().isEmpty()) {
-            title = "BEATNEST";
+        String artUrl = intent != null ? intent.getStringExtra(EXTRA_ART_URL) : null;
+        if (title != null && !title.trim().isEmpty()) {
+            lastTitle = title.trim();
+        } else {
+            lastTitle = "BEATNEST";
         }
-        if (artist == null || artist.trim().isEmpty()) {
-            artist = "Playing music";
+        if (artist != null && !artist.trim().isEmpty()) {
+            lastArtist = artist.trim();
+        } else {
+            lastArtist = "Playing music";
+        }
+        if (artUrl != null) {
+            lastArtUrl = artUrl.trim();
         }
 
+        serviceRunning = true;
         acquireWakeLock();
-        Notification notification = buildNotification(title, artist);
+        Notification notification = buildNotification(lastTitle, lastArtist, lastArtUrl);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             } else {
                 startForeground(NOTIF_ID, notification);
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
         return START_NOT_STICKY;
     }
 
-    private Notification buildNotification(String title, String artist) {
+    private Notification buildNotification(String title, String artist, String artUrl) {
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        openIntent.putExtra(MainActivity.EXTRA_OPEN_TARGET, "np");
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent contentIntent = PendingIntent.getActivity(this, 0, openIntent, piFlags);
+        PendingIntent contentIntent = PendingIntent.getActivity(this, 10, openIntent, piFlags);
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        PendingIntent prevPi = actionPendingIntent(BeatnestActionReceiver.ACTION_PREV, 11);
+        PendingIntent togglePi = actionPendingIntent(BeatnestActionReceiver.ACTION_TOGGLE_PLAY, 12);
+        PendingIntent nextPi = actionPendingIntent(BeatnestActionReceiver.ACTION_NEXT, 13);
+
+        Bitmap largeArt = WidgetArtCache.getNotificationArt(this, artUrl);
+
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notif_music)
                 .setContentTitle(title)
                 .setContentText(artist)
+                .setSubText("ColorOS Glass")
                 .setOngoing(true)
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(contentIntent)
-                .build();
+                .addAction(R.drawable.ic_w_prev, "Previous", prevPi)
+                .addAction(R.drawable.ic_w_pause, "Pause", togglePi)
+                .addAction(R.drawable.ic_w_next, "Next", nextPi);
+
+        if (largeArt != null) {
+            b.setLargeIcon(largeArt);
+        }
+        return b.build();
+    }
+
+    private PendingIntent actionPendingIntent(String action, int reqCode) {
+        Intent i = new Intent(this, BeatnestActionReceiver.class);
+        i.setAction(action);
+        i.setData(Uri.parse("beatnest://notif/" + action));
+        return PendingIntent.getBroadcast(
+                this,
+                reqCode,
+                i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
     }
 
     private void createNotificationChannel() {
@@ -124,6 +183,7 @@ public class PlaybackService extends Service {
     }
 
     private void stopPlaybackForeground() {
+        serviceRunning = false;
         releaseWakeLock();
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
@@ -140,6 +200,7 @@ public class PlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        serviceRunning = false;
         releaseWakeLock();
         super.onDestroy();
     }

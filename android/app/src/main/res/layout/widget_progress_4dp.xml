@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="4dp">
+
+    <ProgressBar
+        android:id="@+id/w_prog_blue"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:indeterminate="false"
+        android:max="1000"
+        android:progress="420"
+        android:progressDrawable="@drawable/progress_widget_blue" />
+
+    <ProgressBar
+        android:id="@+id/w_prog_green"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:indeterminate="false"
+        android:max="1000"
+        android:progress="420"
+        android:progressDrawable="@drawable/progress_widget_green"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/w_prog_violet"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:indeterminate="false"
+        android:max="1000"
+        android:progress="420"
+        android:progressDrawable="@drawable/progress_widget_violet"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/w_prog_rose"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:indeterminate="false"
+        android:max="1000"
+        android:progress="420"
+        android:progressDrawable="@drawable/progress_widget_rose"
+        android:visibility="gone" />
+</FrameLayout>

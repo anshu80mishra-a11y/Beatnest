@@ -1,13 +1,16 @@
 package com.beatnest.app;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.view.View;
@@ -31,8 +34,11 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -40,8 +46,13 @@ import java.util.Map;
 
 public class MainActivity extends AppCompatActivity {
 
+    public static final String EXTRA_OPEN_TARGET = "open_target";
+    public static final String EXTRA_FROM_WIDGET_CMD = "from_widget_cmd";
+
     private static final String APP_HOST = "anshu80mishra-a11y.github.io";
     private static final String APP_URL = "https://" + APP_HOST + "/Beatnest/";
+
+    private static volatile WeakReference<MainActivity> activeInstance = new WeakReference<>(null);
 
     private WebView webView;
     private FrameLayout rootContainer;
@@ -51,7 +62,12 @@ public class MainActivity extends AppCompatActivity {
 
     private ValueCallback<Uri[]> filePathCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
+    private ActivityResultLauncher<String> notifPermissionLauncher;
+    private boolean notifPrompted = false;
+
     private boolean playbackServiceActive = false;
+    private boolean pageReady = false;
+    private String pendingOpenTarget = null;
     private long lastBackPressMs = 0L;
 
     private static final String ANDROID_HOOK_JS =
@@ -68,6 +84,7 @@ public class MainActivity extends AppCompatActivity {
                     + "}"
                     + "var last='';"
                     + "function syncPlay(){"
+                    + "  if(window.__bnFullWidgetSync)return;"
                     + "  var p=document.body.classList.contains('playing');"
                     + "  var tEl=document.querySelector('#mini .meta b');"
                     + "  var aEl=document.querySelector('#mini .meta small');"
@@ -83,10 +100,26 @@ public class MainActivity extends AppCompatActivity {
                     + "if(mini)new MutationObserver(syncPlay).observe(mini,{childList:true,subtree:true});"
                     + "})();";
 
+    public static boolean dispatchRemoteCommand(String action, @Nullable String trackId, @Nullable String ctx) {
+        MainActivity act = activeInstance.get();
+        if (act == null || act.isFinishing() || act.isDestroyed() || act.webView == null) {
+            return false;
+        }
+        act.runOnUiThread(() -> {
+            if (!act.pageReady) {
+                BeatnestStateStore.savePendingCommand(act, action, trackId, ctx);
+                return;
+            }
+            act.executeWidgetActionInWebView(action, trackId, ctx);
+        });
+        return true;
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activeInstance = new WeakReference<>(this);
 
         rootContainer = new FrameLayout(this);
         rootContainer.setBackgroundColor(Color.parseColor("#090B14"));
@@ -108,6 +141,15 @@ public class MainActivity extends AppCompatActivity {
         ));
 
         setContentView(rootContainer);
+
+        notifPermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(),
+                granted -> {
+                    if (granted && playbackServiceActive) {
+                        PlaybackService.refreshFromState(this);
+                    }
+                }
+        );
 
         fileChooserLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
@@ -141,12 +183,70 @@ public class MainActivity extends AppCompatActivity {
 
         configureWebView();
         setupBackNavigation();
+        handleIntent(getIntent(), false);
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
             webView.loadUrl(APP_URL);
         }
+
+        BeatnestWidgetManager.updateAllWidgets(this);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent, true);
+    }
+
+    private void handleIntent(@Nullable Intent intent, boolean immediateIfReady) {
+        if (intent == null) return;
+        String target = intent.getStringExtra(EXTRA_OPEN_TARGET);
+        if (target != null && !target.trim().isEmpty()) {
+            pendingOpenTarget = target.trim();
+        }
+        if (immediateIfReady && pageReady) {
+            flushPendingActions();
+        }
+    }
+
+    private void flushPendingActions() {
+        if (!pageReady || webView == null) return;
+        if (pendingOpenTarget != null) {
+            String target = pendingOpenTarget;
+            pendingOpenTarget = null;
+            executeOpenTargetInWebView(target);
+        }
+        BeatnestStateStore.PendingCommand pending = BeatnestStateStore.consumePendingCommand(this);
+        if (pending != null) {
+            executeWidgetActionInWebView(pending.action, pending.trackId, pending.ctx);
+        }
+    }
+
+    private void executeOpenTargetInWebView(String target) {
+        if (webView == null || target == null) return;
+        String js = "window.__bnWidgetCmd&&window.__bnWidgetCmd('open'," + JSONObject.quote(target) + ");";
+        webView.evaluateJavascript(js, null);
+    }
+
+    private void executeWidgetActionInWebView(String action, @Nullable String trackId, @Nullable String ctx) {
+        if (webView == null || action == null) return;
+        String cmd;
+        if (BeatnestActionReceiver.ACTION_TOGGLE_PLAY.equals(action)) cmd = "toggle";
+        else if (BeatnestActionReceiver.ACTION_NEXT.equals(action)) cmd = "next";
+        else if (BeatnestActionReceiver.ACTION_PREV.equals(action)) cmd = "prev";
+        else if (BeatnestActionReceiver.ACTION_TOGGLE_LIKE.equals(action)) cmd = "like";
+        else if (BeatnestActionReceiver.ACTION_TOGGLE_SHUFFLE.equals(action)) cmd = "shuffle";
+        else if (BeatnestActionReceiver.ACTION_PLAY_TRACK.equals(action)) cmd = "playTrack";
+        else return;
+
+        String js = "window.__bnWidgetCmd&&window.__bnWidgetCmd("
+                + JSONObject.quote(cmd) + ","
+                + JSONObject.quote(trackId != null ? trackId : "") + ","
+                + JSONObject.quote(ctx != null ? ctx : "starter") + ");";
+        webView.evaluateJavascript(js, null);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -208,7 +308,9 @@ public class MainActivity extends AppCompatActivity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url != null && url.startsWith("https://" + APP_HOST)) {
+                    pageReady = true;
                     view.evaluateJavascript(ANDROID_HOOK_JS, null);
+                    flushPendingActions();
                 }
             }
         });
@@ -451,16 +553,32 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void updatePlaybackService(boolean playing, String title, String artist) {
+    private void ensureNotificationPermissionOnFirstPlay() {
+        if (notifPrompted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        notifPrompted = true;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            try {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void updatePlaybackService(boolean playing, String title, String artist, @Nullable String artUrl) {
         if (playing) {
+            ensureNotificationPermissionOnFirstPlay();
             playbackServiceActive = true;
             Intent i = new Intent(this, PlaybackService.class);
             i.setAction(PlaybackService.ACTION_START);
             i.putExtra(PlaybackService.EXTRA_TITLE, title);
             i.putExtra(PlaybackService.EXTRA_ARTIST, artist);
+            if (artUrl != null) {
+                i.putExtra(PlaybackService.EXTRA_ART_URL, artUrl);
+            }
             try {
                 ContextCompat.startForegroundService(this, i);
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             }
         } else if (playbackServiceActive) {
             playbackServiceActive = false;
@@ -468,7 +586,7 @@ public class MainActivity extends AppCompatActivity {
             i.setAction(PlaybackService.ACTION_STOP);
             try {
                 startService(i);
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             }
         }
     }
@@ -483,10 +601,15 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (activeInstance.get() == this) {
+            activeInstance.clear();
+        }
         if (playbackServiceActive) {
             playbackServiceActive = false;
             stopService(new Intent(this, PlaybackService.class));
         }
+        BeatnestStateStore.updateBasicPlayback(this, false, null, null);
+        BeatnestWidgetManager.updateAllWidgets(this);
         if (webView != null) {
             webView.destroy();
         }
@@ -508,7 +631,38 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void setPlaybackState(boolean playing, String title, String artist) {
-            runOnUiThread(() -> updatePlaybackService(playing, title, artist));
+            runOnUiThread(() -> {
+                BeatnestStateStore.updateBasicPlayback(MainActivity.this, playing, title, artist);
+                updatePlaybackService(playing, title, artist, null);
+                BeatnestWidgetManager.updateAllWidgets(MainActivity.this);
+            });
+        }
+
+        @JavascriptInterface
+        public void syncWidgetState(String jsonState) {
+            runOnUiThread(() -> {
+                BeatnestStateStore.WidgetState state = BeatnestStateStore.saveFromJson(MainActivity.this, jsonState);
+                updatePlaybackService(state.playing, state.title, state.artist, state.artUrl);
+                BeatnestWidgetManager.updateAllWidgets(MainActivity.this);
+            });
+        }
+
+        @JavascriptInterface
+        public boolean canPinWidgets() {
+            return BeatnestWidgetManager.canPinWidgets(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean pinWidget(String type) {
+            boolean ok = BeatnestWidgetManager.pinWidget(MainActivity.this, type);
+            runOnUiThread(() -> {
+                if (ok) {
+                    Toast.makeText(MainActivity.this, "Home screen par widget add confirm karein!", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "Home screen ko long-press karke Widgets → BEATNEST chunein.", Toast.LENGTH_LONG).show();
+                }
+            });
+            return ok;
         }
     }
 }

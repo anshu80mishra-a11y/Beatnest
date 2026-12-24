@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BEATNEST</string>
+
+    <string name="widget_name_pill">ColorOS Glass Pill (4×1)</string>
+    <string name="widget_desc_pill">Slim frosted ColorOS Aquamorphic glass capsule player with progress bar and transport controls.</string>
+
+    <string name="widget_name_card">Spotify × ColorOS Card (4×2)</string>
+    <string name="widget_desc_card">Full glassmorphic media card with dynamic blurred aura art, seek timeline, like, shuffle, and controls.</string>
+
+    <string name="widget_name_tile">ColorOS Square Tile (2×2)</string>
+    <string name="widget_desc_tile">Compact frosted glass tile with blurred album glow, favorite toggle, and dock controls.</string>
+
+    <string name="widget_name_hub">Spotify Quick Mix Hub (4×2)</string>
+    <string name="widget_desc_hub">ColorOS glass mini-player paired with 4 quick-play music tiles for instant one-tap playback.</string>
+
+    <string name="widget_open_player">Open BEATNEST</string>
+    <string name="widget_play_pause">Play or Pause</string>
+    <string name="widget_next">Next track</string>
+    <string name="widget_prev">Previous track</string>
+    <string name="widget_favorite">Toggle favorite</string>
+    <string name="widget_shuffle">Toggle shuffle</string>
+    <string name="widget_search">Search songs</string>
+</resources>

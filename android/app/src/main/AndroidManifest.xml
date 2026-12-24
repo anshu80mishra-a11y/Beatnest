@@ -46,6 +46,58 @@
             android:name=".PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".BeatnestActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BeatnestPillWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name_pill">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pill_info" />
+        </receiver>
+
+        <receiver
+            android:name=".BeatnestCardWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name_card">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_card_info" />
+        </receiver>
+
+        <receiver
+            android:name=".BeatnestTileWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name_tile">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tile_info" />
+        </receiver>
+
+        <receiver
+            android:name=".BeatnestHubWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name_hub">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hub_info" />
+        </receiver>
     </application>
 
 </manifest>
