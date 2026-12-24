@@ -604,12 +604,6 @@ body.ytnp #np{overflow-y:auto}
 "use strict";
 /* ---------- config ---------- */
 const CFG={
-  price:29,
-  vipDays:30,
-  freePlays:10,
-  upiId:"8090238561@ptyes",
-  upiName:"Himanshu Mishra",
-  waNumber:"918090238561",
   firebase:{
     apiKey:"AIzaSyBfZ5QsR6JQ5RTNX1NiIIVuMJ5GC1m7JgE",
     authDomain:"exmmusic.firebaseapp.com",
@@ -626,8 +620,7 @@ const CFG={
     "https://saavn.sumit.co/api/search/songs?limit=15&query=",
     "https://jiosaavn-api-privatecvc2.vercel.app/search/songs?limit=15&query="
   ],
-  supportEmail:"support@beatnest.app",
-  vipHashes:["910f6e8e7be8aeb9862fc602768cbcef8fb438592bc96d0be978398474c6d2da"]
+  supportEmail:"support@beatnest.app"
 };
 
 /* ---------- Real Starter Songs (Auto-Streams Direct Audio + YouTube Backup) ---------- */
@@ -848,50 +841,10 @@ function updateDlUI(id,pct){
 }
 
 
-/* ---------- VIP membership ---------- */
-let vip=store.get("vip",0),usedCodes=store.get("used",[]),dayPlays=store.get("day",{d:"",n:0});
-const today=()=>new Date().toISOString().slice(0,10);
-let cloudVip=0;
-const vipEnd=()=>Math.max(vip,cloudVip);
-const isVip=()=>vipEnd()>Date.now();
-const vipLeft=()=>Math.max(1,Math.ceil((vipEnd()-Date.now())/864e5));
-const freeLeft=()=>Math.max(0,CFG.freePlays-(dayPlays.d===today()?dayPlays.n:0));
-async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
-function vipCard(){
-  const v=isVip();
-  return`<button class="vip" data-act="vip" aria-label="Open membership"><span class="crown">${ic("crown")}</span><span class="meta"><b>${v?"VIP is active":"Go VIP for ₹"+CFG.price+" / month"}</b><small>${v?vipLeft()+" days left":freeLeft()+" of "+CFG.freePlays+" free local plays left today"}</small></span><span class="link">${v?"Details":"Unlock"}</span></button>`;
-}
-function memRow(){
-  const v=isVip();
-  return`<div class="panelrow"><span>Membership<br><small>${v?"VIP active, "+vipLeft()+" days left":freeLeft()+" free plays left today"}</small></span><button class="btn primary" data-act="vip">${ic("crown")} ${v?"Details":"Go VIP"}</button></div>`;
-}
-function vipSheet(blocked){
-  const v=isVip();
-  const upiLink=`upi://pay?pa=${encodeURIComponent(CFG.upiId)}&pn=${encodeURIComponent(CFG.upiName)}&am=${CFG.price}&cu=INR&tn=BEATNEST%20VIP`;
-  const qrUrl=`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiLink)}`;
-  const waMsg=encodeURIComponent(`Hi Himanshu! Maine BEATNEST VIP (₹${CFG.price}) ka payment kar diya hai. Ye raha mera screenshot, please VIP code bhej dijiye.`);
-
-  let h=`<h3>${blocked?"Today's free plays are used up":v?"You're a VIP":"BEATNEST VIP"}</h3>`;
-  h+=`<p>${blocked?`The free plan has ${CFG.freePlays} plays a day. Go VIP to keep listening now, or come back tomorrow.`:v?`Your membership is active for ${vipLeft()} more days.`:`₹${CFG.price} a month. Unlimited plays, no daily limit.`}</p>`;
-  h+=accountHint();
-  h+=`<div style="text-align:center;margin:14px 0;background:var(--surface2);border:1px solid var(--glass-border);padding:16px;border-radius:22px;">
-        <img src="${qrUrl}" alt="Paytm QR Code" style="border-radius:14px;background:#fff;padding:8px;width:170px;height:170px;display:inline-block;box-shadow:var(--shadow);">
-        <p style="font-size:12px;color:var(--muted);margin:10px 0 0;font-weight:700;">Scan with Paytm, PhonePe, or GPay (₹${CFG.price})</p>
-      </div>`;
-  if(CFG.upiId)h+=`<div class="panelrow"><span><b>1. Direct Pay</b><br><small>Click to open UPI App</small></span><a class="btn primary" href="${upiLink}">Pay ₹${CFG.price}</a></div><div class="panelrow"><span>UPI ID<br><small>${esc(CFG.upiId)}</small></span><button class="btn ghost" data-act="copyupi">Copy</button></div>`;
-  h+=`<div class="panelrow"><span><b>2. Send payment screenshot</b><br><small>Get VIP code instantly on WhatsApp</small></span><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${CFG.waNumber}?text=${waMsg}">WhatsApp</a></div>`;
-  h+=`<p style="margin-top:14px"><b style="color:var(--ink)">3. Enter VIP Code</b></p><input class="field" id="vipcode" placeholder="BN-XXXX-XXXX" autocomplete="off" autocapitalize="characters" aria-label="VIP code"><div class="btns"><button class="btn ghost" data-act="close">Not now</button><button class="btn primary" data-act="activate">Activate VIP</button></div>`;
-  sheet(h);
-}
-async function activate(code){
-  try{
-    const h=await sha("beatnest:"+code);
-    if(!CFG.vipHashes.includes(h)){toast("That code isn't valid. Check it and try again.");return}
-    usedCodes.push(h);store.set("used",usedCodes);
-    vip=Math.max(Date.now(),vip)+CFG.vipDays*864e5;store.set("vip",vip);
-    closeSheet();track("vip_unlock",{method:"code"});toast("VIP is on. Enjoy unlimited music!");render();
-  }catch(e){toast("This browser can't check codes. Try Chrome or Safari.")}
-}
+/* ---------- Free Edition (No Payment / No Daily Limit) ---------- */
+const isVip=()=>true;
+const vipCard=()=>"";
+const memRow=()=>"";
 
 async function urlFor(t){
   if(userUrl)URL.revokeObjectURL(userUrl);
@@ -914,7 +867,6 @@ async function playTrack(id,ctx,forceVideo=false){
   const offHit=findOffline(t);
   const isLocalUpload=!!(t.blob&&!t.offline);
   const useOfflineBlob=!!(offHit&&!forceVideo);
-  if(isLocalUpload&&!isVip()&&freeLeft()<=0){vipSheet(true);return}
   if(ctx&&ctx!=="queue")queue=listFor(ctx);
   if(!queue.includes(id))queue=[id];
   cur=t;
@@ -965,7 +917,6 @@ async function playTrack(id,ctx,forceVideo=false){
   recents=[id].concat(recents.filter(x=>x!==id)).slice(0,20);store.set("recents",recents);
   played++;store.set("played",played);
   track("play_track",{source:useOfflineBlob?(offHit.offline?"offline_download":"local"):playingYT?"youtube":"direct_api"});
-  if(isLocalUpload&&!isVip()){dayPlays={d:today(),n:(dayPlays.d===today()?dayPlays.n:0)+1};store.set("day",dayPlays)}
   meta();render();
 }
 
@@ -1400,7 +1351,7 @@ async function fbInit(){
     try{if(anm&&await anm.isSupported())m.an=anm.getAnalytics(a)}catch(e){}
     fb=m;
     au.onAuthStateChanged(m.auth,u=>{
-      fbUser=u;firstSnap=true;cloudVip=0;
+      fbUser=u;firstSnap=true;
       if(fbUnsub){fbUnsub();fbUnsub=null}
       if(u)watchCloud();
       render();
@@ -1411,8 +1362,7 @@ async function fbInit(){
 function watchCloud(){
   const ref=fb.fs.doc(fb.db,"users",fbUser.uid);
   fbUnsub=fb.fs.onSnapshot(ref,snap=>{
-    const d=snap.exists()?snap.data():null,v=d&&d.vipUntil;
-    cloudVip=v?(v.toMillis?v.toMillis():Number(v)||0):0;
+    const d=snap.exists()?snap.data():null;
     if(firstSnap){firstSnap=false;mergeCloud(d)}
     render();
   },()=>toast("Couldn't sync with your account."));
@@ -1452,11 +1402,7 @@ async function fbSignOut(){try{await fb.au.signOut(fb.auth);toast("Signed out")}
 function accountRow(){
   if(!CFG.firebase)return"";
   if(fbUser)return`<div class="panelrow"><span>${esc(fbUser.displayName||"Signed in")}<br><small>${esc(fbUser.email||"")}</small></span><button class="btn ghost" data-act="signout">Sign out</button></div>`;
-  return`<div class="panelrow"><span>Account<br><small>Sync favorites, playlists and VIP across devices</small></span><button class="btn primary" data-act="signin">Sign in</button></div>`;
-}
-function accountHint(){
-  if(!CFG.firebase)return"";
-  return fbUser?`<p><small>Signed in as ${esc(fbUser.email||"your account")}. Use this email when you send your payment screenshot and VIP turns on for your account.</small></p>`:`<div class="btns" style="justify-content:flex-start;margin-bottom:10px"><button class="btn ghost" data-act="signin">Sign in with Google first</button></div>`;
+  return`<div class="panelrow"><span>Account<br><small>Sync favorites and playlists across devices</small></span><button class="btn primary" data-act="signin">Sign in</button></div>`;
 }
 
 /* ---------- media session ---------- */
@@ -1486,7 +1432,7 @@ const disc=t=>`<div class="disc" aria-hidden="true"><div class="lbl" style="${t?
 
 function renderHome(){
   const rec=recents.filter(byId);
-  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.5</span></div>`;
+  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.6 FREE</span></div>`;
   if(!navigator.onLine)h+=`<div class="off-banner">● Offline Mode — Apne Downloads bina internet suno</div>`;
   if(cur){
     h+=`<div class="hero">${disc(cur)}<h2>${esc(cur.title)}</h2><p>${esc(cur.artist)}</p><div class="btns"><button class="btn primary" data-act="npopen">Open player</button><button class="btn ghost" data-act="toggle">${isPaused()?"Resume":"Pause"}</button></div></div>`;
@@ -1574,7 +1520,7 @@ function renderMe(){
     <div class="panelrow"><span>Play history</span><button class="btn ghost" data-act="clearhist">Clear</button></div>
     <div class="panelrow"><span>Reset app<br><small>Clears saved songs &amp; settings</small></span><button class="btn ghost" data-act="reset">Reset</button></div>
   </div>
-  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.5 ColorOS Glass · Fixed YT Engine + Direct API · Developed by Himanshu Mishra</small></p>`;
+  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.6 ColorOS Glass (Free Edition) · Fixed YT Engine + Direct API · Developed by Himanshu Mishra</small></p>`;
   $("#v-me").innerHTML=h;
 }
 function renderMini(){
@@ -1670,7 +1616,7 @@ async function removeTrack(id){
 }
 async function resetAll(){
   doPause();A.pause();A.removeAttribute("src");cur=null;playingYT=false;updateAura(null);queue=[];userTracks=[];favs=[];recents=[];lists=[];played=0;
-  await tx("readwrite",s=>s.clear());store.wipe();store.set("vip",vip);store.set("used",usedCodes);store.set("day",dayPlays);setTheme("auto");setAccent("blue");
+  await tx("readwrite",s=>s.clear());store.wipe();setTheme("auto");setAccent("blue");
   setNP(false);closeSheet();toast("BEATNEST was reset");render();cloudSched();
 }
 
@@ -1734,13 +1680,10 @@ document.addEventListener("click",e=>{
     case"theme":setTheme(id);renderMe();break;
     case"accent":setAccent(id);renderMe();break;
     case"clearhist":recents=[];store.set("recents",recents);toast("History cleared");render();break;
-    case"reset":sheet(`<h3>Reset BEATNEST?</h3><p>This removes songs saved in the app, favorites, playlists and settings. Files on your phone are not touched, and your VIP membership stays.</p><div class="btns"><button class="btn ghost" data-act="close">Keep my data</button><button class="btn danger" data-act="resetgo">Reset everything</button></div>`);break;
+    case"reset":sheet(`<h3>Reset BEATNEST?</h3><p>This removes songs saved in the app, favorites, playlists and settings. Files on your phone are not touched.</p><div class="btns"><button class="btn ghost" data-act="close">Keep my data</button><button class="btn danger" data-act="resetgo">Reset everything</button></div>`);break;
     case"resetgo":resetAll();break;
     case"signin":fbSignIn();break;
     case"signout":fbSignOut();break;
-    case"vip":vipSheet(false);break;
-    case"copyupi":try{navigator.clipboard.writeText(CFG.upiId).then(()=>toast("UPI ID copied"),()=>toast("UPI ID: "+CFG.upiId))}catch(e){toast("UPI ID: "+CFG.upiId)}break;
-    case"activate":{const c=($("#vipcode").value||"").trim().toUpperCase().replace(/\s+/g,"");if(!c){toast("Enter your VIP code");return}activate(c);break}
     case"close":closeSheet();break;
   }
 });
