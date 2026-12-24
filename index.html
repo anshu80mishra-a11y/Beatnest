@@ -4,51 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B0D18">
-<meta name="google-site-verification" content="PXI2s3zmoSVrKz3DLa3GXqv6TbuoXsoWN9MCij7JeLw" />
-<title>BEATNEST Music App — Free Online &amp; Offline Music Player + Android APK</title>
-<meta name="description" content="BEATNEST Music App by Himanshu Mishra — Stream HD music online, download songs for offline listening, play YouTube music videos and local MP3s, or download the official BEATNEST Android APK free.">
-<meta name="keywords" content="Beatnest, Beatnest music app, Beatnest APK, Beatnest app download, ColorOS Glass music player, Hindi music streaming app, offline music player Android, Himanshu Mishra">
-<meta name="author" content="Himanshu Mishra">
-<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-<link rel="canonical" href="https://anshu80mishra-a11y.github.io/Beatnest/">
-<link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="./icon.svg">
-<link rel="apple-touch-icon" href="./icon-512.png">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="BEATNEST Music App">
-<meta property="og:title" content="BEATNEST Music App — Free HD Music &amp; Android APK Download">
-<meta property="og:description" content="Stream HD songs, download music offline, watch YouTube video mode, and download the official BEATNEST Android APK.">
-<meta property="og:url" content="https://anshu80mishra-a11y.github.io/Beatnest/">
-<meta property="og:image" content="https://anshu80mishra-a11y.github.io/Beatnest/icon-512.png">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="BEATNEST Music App — Official Web Player &amp; Android APK">
-<meta name="twitter:description" content="Stream HD music, save songs offline, and download BEATNEST Android APK free.">
-<meta name="twitter:image" content="https://anshu80mishra-a11y.github.io/Beatnest/icon-512.png">
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "BEATNEST Music App",
-  "alternateName": ["Beatnest", "BEATNEST ColorOS Glass Edition"],
-  "operatingSystem": "Android, Web",
-  "applicationCategory": "MusicApplication",
-  "softwareVersion": "7.5",
-  "url": "https://anshu80mishra-a11y.github.io/Beatnest/",
-  "downloadUrl": "https://github.com/anshu80mishra-a11y/Beatnest/releases/latest/download/Beatnest.apk",
-  "installUrl": "https://anshu80mishra-a11y.github.io/Beatnest/download.html",
-  "image": "https://anshu80mishra-a11y.github.io/Beatnest/icon-512.png",
-  "description": "Free HD music streaming, offline song downloads, YouTube video mode, and local MP3 player in a ColorOS Liquid Glass interface.",
-  "author": {
-    "@type": "Person",
-    "name": "Himanshu Mishra"
-  },
-  "offers": {
-    "@type": "Offer",
-    "price": "0",
-    "priceCurrency": "INR"
-  }
-}
-</script>
+<title>BEATNEST — ColorOS Glass Edition</title>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -580,13 +536,6 @@ body.ytnp #np{overflow-y:auto}
 </style>
 </head>
 <body>
-<noscript>
-  <div style="padding:24px;font-family:sans-serif;max-width:600px;margin:auto">
-    <h1>BEATNEST Music App</h1>
-    <p>Stream HD music online, download songs offline, watch YouTube video mode, and play local MP3 files. Developed by Himanshu Mishra.</p>
-    <p><a href="https://github.com/anshu80mishra-a11y/Beatnest/releases/latest/download/Beatnest.apk">Download BEATNEST Android APK</a> | <a href="./download.html">App Download Page</a></p>
-  </div>
-</noscript>
 
 <!-- Dynamic Ambient Aura -->
 <div id="aura" aria-hidden="true">
@@ -1537,13 +1486,12 @@ const disc=t=>`<div class="disc" aria-hidden="true"><div class="lbl" style="${t?
 
 function renderHome(){
   const rec=recents.filter(byId);
-  const isApp=!!window.BeatnestAndroid;
   let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.5</span></div>`;
   if(!navigator.onLine)h+=`<div class="off-banner">● Offline Mode — Apne Downloads bina internet suno</div>`;
   if(cur){
-    h+=`<div class="hero">${disc(cur)}<h2>${esc(cur.title)}</h2><p>${esc(cur.artist)}</p><div class="btns"><button class="btn primary" data-act="npopen">Open player</button><button class="btn ghost" data-act="toggle">${isPaused()?"Resume":"Pause"}</button>${isApp?"":`<a class="btn ghost" href="./download.html">⬇️ Get APK</a>`}</div></div>`;
+    h+=`<div class="hero">${disc(cur)}<h2>${esc(cur.title)}</h2><p>${esc(cur.artist)}</p><div class="btns"><button class="btn primary" data-act="npopen">Open player</button><button class="btn ghost" data-act="toggle">${isPaused()?"Resume":"Pause"}</button></div></div>`;
   }else{
-    h+=`<div class="hero">${disc(STARTERS[0])}<h2>Your music, crystal clear</h2><p>Direct HD Audio Streaming + YouTube + Offline MP3s in Liquid Glass.</p><div class="btns"><button class="btn primary" data-act="play" data-id="${STARTERS[0].id}" data-ctx="starter">${ic("play")} Play Hits</button><button class="btn ghost" data-act="add">${ic("plus")} Add MP3s</button><button class="btn ghost" data-act="tab" data-id="search">Search</button>${isApp?"":`<a class="btn ghost" href="./download.html">⬇️ Download APK</a>`}</div></div>`;
+    h+=`<div class="hero">${disc(STARTERS[0])}<h2>Your music, crystal clear</h2><p>Direct HD Audio Streaming + YouTube + Offline MP3s in Liquid Glass.</p><div class="btns"><button class="btn primary" data-act="play" data-id="${STARTERS[0].id}" data-ctx="starter">${ic("play")} Play Hits</button><button class="btn ghost" data-act="add">${ic("plus")} Add MP3s</button><button class="btn ghost" data-act="tab" data-id="search">Search</button></div></div>`;
   }
   h+=`<div class="sec"><h2>Quick Vibes</h2></div>
       <div class="chips">
@@ -1612,12 +1560,11 @@ function renderLib(){
 }
 function renderMe(){
   const th=store.get("theme","auto"),ac=store.get("accent","blue");
-  const isApp=!!window.BeatnestAndroid;
   const o=(act,id,l,on)=>`<button class="opt" data-act="${act}" data-id="${id}" aria-pressed="${on}">${l}</button>`;
   let h=`<div class="brand"><div class="brand-l"><h1>Profile</h1></div></div>
   <div class="stats"><div class="stat"><b>${favs.filter(byId).length}</b><small>Favorites</small></div><div class="stat"><b>${played}</b><small>Plays</small></div><div class="stat"><b>${offlineList().length}</b><small>Downloads</small></div></div>
   <div class="glass-box">
-    ${accountRow()}${memRow()}${isApp?"":`<div class="panelrow"><span>Android App (APK)<br><small>Install BEATNEST on your phone</small></span><a class="btn primary" href="https://github.com/anshu80mishra-a11y/Beatnest/releases/latest/download/Beatnest.apk">⬇️ Install APK</a></div>`}
+    ${accountRow()}${memRow()}
   </div>
   <div class="glass-box">
     <div class="panelrow"><span>Theme</span><div class="opts">${o("theme","auto","Auto",th==="auto")}${o("theme","light","Light",th==="light")}${o("theme","dark","Dark",th==="dark")}${o("theme","amoled","AMOLED",th==="amoled")}</div></div>

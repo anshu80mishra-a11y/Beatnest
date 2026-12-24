@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://anshu80mishra-a11y.github.io/Beatnest/sitemap.xml
