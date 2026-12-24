@@ -246,6 +246,42 @@ a.btn.primary,a.btn.wa{color:#fff}
 
 .badge{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;margin-left:6px;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);vertical-align:middle}
 
+
+/* Spotify-Style Offline Download UI */
+.dl-btn{
+  width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;
+  color:var(--muted);position:relative;
+}
+.dl-btn.done{color:#1DB954}
+.dl-btn.busy{color:#1DB954}
+.dl-dot{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:15px;height:15px;border-radius:50%;background:#1DB954;color:#08160d;
+  margin-right:5px;vertical-align:-2px;flex:none;
+}
+.dl-dot svg{width:10px;height:10px;stroke:currentColor;stroke-width:3;fill:none}
+.dl-ring{width:24px;height:24px;transform:rotate(-90deg)}
+.dl-ring .bg{fill:none;stroke:var(--glass-line);stroke-width:2.6}
+.dl-ring .fg{fill:none;stroke:#1DB954;stroke-width:2.6;stroke-linecap:round;transition:stroke-dashoffset .18s linear}
+.dl-pct{position:absolute;font-size:8.5px;font-weight:800;color:#1DB954;line-height:1}
+.dl-card{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 16px;border-radius:22px;margin-bottom:12px;
+  background:linear-gradient(135deg,rgba(29,185,84,.18),var(--glass));
+  border:1px solid rgba(29,185,84,.35);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  box-shadow:0 10px 26px rgba(0,0,0,.10),inset 0 1px 0 var(--glass-hi);
+}
+.dl-card b{font-size:15px;display:block}
+.dl-card small{font-size:12.5px}
+.off-banner{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  padding:8px 14px;border-radius:999px;margin-bottom:14px;font-size:12.5px;font-weight:700;
+  background:rgba(29,185,84,.16);border:1px solid rgba(29,185,84,.38);color:#1DB954;
+}
+.sec-acts{display:flex;align-items:center;gap:6px}
+.pill.dl-done{background:rgba(29,185,84,.18);border-color:rgba(29,185,84,.48);color:#1DB954}
+
 .empty{
   text-align:center;padding:30px 18px;color:var(--muted);
   display:flex;flex-direction:column;align-items:center;gap:10px;
@@ -635,7 +671,10 @@ const IC={
  more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
  down:'<polyline points="6 9 12 15 18 9"/>',
  vol:'<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
- crown:'<path d="M2 20h20"/><path d="M4 17L3 7l5 4 4-7 4 7 5-4-1 10z"/>'
+ crown:'<path d="M2 20h20"/><path d="M4 17L3 7l5 4 4-7 4 7 5-4-1 10z"/>',
+ download:'<circle cx="12" cy="12" r="9"/><polyline points="8.5 12.5 12 16 15.5 12.5"/><line x1="12" y1="8" x2="12" y2="16"/>',
+ dlcheck:'<circle cx="12" cy="12" r="9" fill="#1DB954" stroke="#1DB954"/><polyline points="8.5 12.2 12 15.6 15.5 12.2" stroke="#06140b" stroke-width="2.3"/><line x1="12" y1="8" x2="12" y2="15.4" stroke="#06140b" stroke-width="2.3"/>',
+ trash:'<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>'
 };
 const FILLED=new Set(["play","pause","next","prev"]);
 const ic=(n,f)=>`<svg class="i${f||FILLED.has(n)?" f":""}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
@@ -769,6 +808,46 @@ const all=()=>STARTERS.concat(userTracks);
 const byId=id=>all().find(t=>t.id===id)||ytMap[id];
 const A=new Audio();A.preload="metadata";A.volume=vol;
 
+/* ---------- Spotify-Style Offline Download State & Helpers ---------- */
+const dlProg={}; /* key -> 0..100 while downloading */
+let batchBusy=false;
+const offKeyOf=id=>{
+  const s=String(id||"");
+  return s.startsWith("off-")?s:"off-"+s.replace(/[^a-zA-Z0-9_-]/g,"");
+};
+const findOffline=t=>{
+  if(!t)return null;
+  if(t.blob)return t;
+  const k=offKeyOf(t.id);
+  return userTracks.find(x=>x.id===k||x.origId===t.id)||null;
+};
+const isDownloaded=t=>!!findOffline(t);
+const offlineList=()=>userTracks.filter(t=>t.offline&&t.blob);
+const localUploads=()=>userTracks.filter(t=>!t.offline&&t.blob);
+const fmtMB=bytes=>{
+  const b=Number(bytes)||0;
+  if(b<1024*1024)return Math.max(1,Math.round(b/1024))+" KB";
+  return (b/(1024*1024)).toFixed(1)+" MB";
+};
+const totalOfflineBytes=()=>offlineList().reduce((sum,t)=>sum+(t.size||(t.blob&&t.blob.size)||0),0);
+function dlRingSvg(pct){
+  const p=Math.max(0,Math.min(100,Math.round(pct||0)));
+  const C=2*Math.PI*9.5;
+  const off=C*(1-p/100);
+  return `<svg class="dl-ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="bg" cx="12" cy="12" r="9.5"/><circle class="fg" cx="12" cy="12" r="9.5" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/></svg><span class="dl-pct">${p}</span>`;
+}
+function updateDlUI(id,pct){
+  const k=offKeyOf(id);
+  document.querySelectorAll(`[data-dlk="${k}"]`).forEach(el=>{
+    if(pct==null)return;
+    el.classList.add("busy");
+    el.innerHTML=dlRingSvg(pct);
+  });
+  const npBtn=document.querySelector(`[data-npdl="${k}"]`);
+  if(npBtn&&pct!=null)npBtn.textContent=`⏳ Downloading ${Math.round(pct)}%`;
+}
+
+
 /* ---------- VIP membership ---------- */
 let vip=store.get("vip",0),usedCodes=store.get("used",[]),dayPlays=store.get("day",{d:"",n:0});
 const today=()=>new Date().toISOString().slice(0,10);
@@ -819,6 +898,7 @@ async function urlFor(t){
   userUrl=URL.createObjectURL(t.blob);return userUrl;
 }
 function listFor(ctx){
+  if(ctx==="dl")return offlineList().map(t=>t.id);
   if(ctx==="fav")return favs.filter(byId);
   if(ctx==="recent")return recents.filter(byId);
   if(ctx.startsWith("pl:")){const l=lists.find(x=>x.id===ctx.slice(3));return l?l.ids.filter(byId):[]}
@@ -831,18 +911,20 @@ function listFor(ctx){
 
 async function playTrack(id,ctx,forceVideo=false){
   const t=byId(id);if(!t)return;
-  const isLocal=!!t.blob;
-  if(isLocal&&!isVip()&&freeLeft()<=0){vipSheet(true);return}
+  const offHit=findOffline(t);
+  const isLocalUpload=!!(t.blob&&!t.offline);
+  const useOfflineBlob=!!(offHit&&!forceVideo);
+  if(isLocalUpload&&!isVip()&&freeLeft()<=0){vipSheet(true);return}
   if(ctx&&ctx!=="queue")queue=listFor(ctx);
   if(!queue.includes(id))queue=[id];
   cur=t;
   updateAura(t);
 
   try{
-    if(isLocal){
+    if(useOfflineBlob){
       playingYT=false;
       stopYT();
-      A.src=await urlFor(t);A.playbackRate=speed;await A.play();syncYT();
+      A.src=await urlFor(offHit);A.playbackRate=speed;await A.play();syncYT();
     }else if(forceVideo&&t.yt){
       playingYT=true;
       A.pause();A.removeAttribute("src");saveOnline(t.id);
@@ -882,8 +964,8 @@ async function playTrack(id,ctx,forceVideo=false){
 
   recents=[id].concat(recents.filter(x=>x!==id)).slice(0,20);store.set("recents",recents);
   played++;store.set("played",played);
-  track("play_track",{source:isLocal?"local":playingYT?"youtube":"direct_api"});
-  if(isLocal&&!isVip()){dayPlays={d:today(),n:(dayPlays.d===today()?dayPlays.n:0)+1};store.set("day",dayPlays)}
+  track("play_track",{source:useOfflineBlob?(offHit.offline?"offline_download":"local"):playingYT?"youtube":"direct_api"});
+  if(isLocalUpload&&!isVip()){dayPlays={d:today(),n:(dayPlays.d===today()?dayPlays.n:0)+1};store.set("day",dayPlays)}
   meta();render();
 }
 
@@ -944,6 +1026,148 @@ function shareSong(){
   const url=location.origin+location.pathname+(cur.yt?"?yt="+encodeURIComponent(cur.yt)+"&t="+encodeURIComponent(cur.title):"");
   if(navigator.share){navigator.share({title:cur.title+" on BEATNEST",text:"Listen to "+cur.title+" on BEATNEST!",url}).catch(()=>{})}
   else{try{navigator.clipboard.writeText(url);toast("Song link copied!")}catch(e){toast(url)}}
+}
+
+
+async function fetchAudioBlobWithProgress(url,key){
+  const r=await fetch(url);
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  const total=Number(r.headers.get("content-length"))||0;
+  if(r.body&&r.body.getReader){
+    const reader=r.body.getReader();
+    const chunks=[];
+    let got=0;
+    let fake=12;
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      chunks.push(value);
+      got+=value.byteLength;
+      const pct=total>0?Math.min(99,Math.round(got/total*100)):(fake=Math.min(92,fake+8));
+      dlProg[key]=pct;
+      updateDlUI(key,pct);
+    }
+    const type=r.headers.get("content-type")||"audio/mp4";
+    return new Blob(chunks,{type});
+  }
+  const blob=await r.blob();
+  dlProg[key]=100;updateDlUI(key,100);
+  return blob;
+}
+
+async function saveOffline(id,silent=false){
+  const t=byId(id);
+  if(!t){if(!silent)toast("Song nahi mila.");return false}
+  const existing=findOffline(t);
+  if(existing){
+    if(!silent){
+      if(existing.offline){
+        sheet(`<h3>Downloaded Offline</h3><p>${esc(t.title)} (${fmtMB(existing.size||(existing.blob&&existing.blob.size))}) aapke app me bina internet sunne ke liye saved hai.</p><div class="btns"><button class="btn ghost" data-act="close">Keep</button><button class="btn danger" data-act="rmdl" data-id="${existing.id}">Remove Download</button></div>`);
+      }else{
+        toast("Ye song pehle se aapke phone me saved hai!");
+      }
+    }
+    return true;
+  }
+  const key=offKeyOf(t.id);
+  if(dlProg[key]!=null){if(!silent)toast("Download chal raha hai...");return false}
+
+  dlProg[key]=5;
+  render();
+  updateDlUI(key,5);
+  if(!silent)toast("Downloading: "+t.title);
+
+  try{
+    /* Collect candidate audio URLs (cached/direct -> Saavn mirrors -> iTunes) */
+    const urls=[];
+    if(t.audio)urls.push(t.audio);
+    else{
+      const resolved=await resolveDirectStream(t);
+      if(resolved){t.audio=resolved;urls.push(resolved)}
+    }
+    let blob=null;
+    for(const u of urls){
+      try{
+        blob=await fetchAudioBlobWithProgress(u,key);
+        if(blob&&blob.size>4096)break;
+      }catch(e){blob=null}
+    }
+    /* Secondary fallback: try iTunes preview if main stream blocked CORS */
+    if(!blob){
+      const q=t.query||(t.title+" "+t.artist).replace(/\(.*?\)|\[.*?\]|official|video|4k|hd|full song/gi,"").trim();
+      const it=await searchItunes(q,2);
+      if(it.length){
+        try{blob=await fetchAudioBlobWithProgress(it[0].audio,key)}catch(e){blob=null}
+      }
+    }
+    if(!blob)throw new Error("Could not download audio stream");
+
+    const offTrack={
+      id:key,
+      origId:t.id,
+      title:t.title,
+      artist:t.artist,
+      img:artUrl(t)||"",
+      yt:t.yt||"",
+      blob,
+      size:blob.size,
+      savedAt:Date.now(),
+      offline:true
+    };
+    userTracks=userTracks.filter(x=>x.id!==key);
+    userTracks.unshift(offTrack);
+    await tx("readwrite",s=>s.put(offTrack));
+    try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+    delete dlProg[key];
+    if(!silent)toast("✓ Downloaded! Bina internet Downloads tab me suno.");
+    render();
+    return true;
+  }catch(e){
+    delete dlProg[key];
+    render();
+    if(!silent)toast("Download nahi ho paya — internet check karein ya doosra song try karein.");
+    return false;
+  }
+}
+
+async function removeOffline(id){
+  const t=userTracks.find(x=>x.id===id||x.origId===id);
+  if(!t){closeSheet();return}
+  userTracks=userTracks.filter(x=>x.id!==t.id);
+  await tx("readwrite",s=>s.delete(t.id));
+  if(cur&&cur.id===t.id){doPause();A.pause();A.removeAttribute("src");cur=null;playingYT=false;updateAura(null);setNP(false)}
+  closeSheet();
+  toast("Download remove kar diya gaya");
+  render();
+}
+
+async function clearAllDownloads(){
+  const dls=offlineList();
+  for(const t of dls){
+    await tx("readwrite",s=>s.delete(t.id));
+  }
+  const dlIds=new Set(dls.map(t=>t.id));
+  userTracks=userTracks.filter(t=>!dlIds.has(t.id));
+  if(cur&&dlIds.has(cur.id)){doPause();A.pause();A.removeAttribute("src");cur=null;playingYT=false;updateAura(null);setNP(false)}
+  closeSheet();
+  toast("Saare offline downloads clear ho gaye");
+  render();
+}
+
+async function downloadBatch(ids){
+  if(batchBusy){toast("Batch download pehle se chal raha hai...");return}
+  const targets=ids.map(byId).filter(t=>t&&!findOffline(t));
+  if(!targets.length){toast("Saare songs pehle se offline downloaded hain!");return}
+  batchBusy=true;
+  toast(`Downloading ${targets.length} songs offline...`);
+  let ok=0;
+  for(const t of targets){
+    const res=await saveOffline(t.id,true);
+    if(res)ok++;
+  }
+  batchBusy=false;
+  toast(ok?`✓ ${ok} songs offline save ho gaye!`:`Download fail hua — internet check karein.`);
+  render();
 }
 
 /* ---------- YouTube Player (Fixed: Visible-First Init, Recovery Watchdog, No file:// Hard Block) ---------- */
@@ -1249,16 +1473,21 @@ if("mediaSession" in navigator){
 
 /* ---------- rendering ---------- */
 function row(t,ctx){
-  const fav=favs.includes(t.id),on=cur&&cur.id===t.id;
-  const tag=t.apiSrc?`<span class="badge">${esc(t.apiSrc)}</span>`:"";
-  return`<div class="row${on?" on":""}"><button class="rowmain" data-act="play" data-id="${t.id}" data-ctx="${ctx}" aria-label="Play ${esc(t.title)} by ${esc(t.artist)}">${cov(t)}<span class="meta"><b>${esc(t.title)}</b><small>${esc(t.artist)}${tag}</small></span>${on&&!isPaused()?'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>':""}</button><button class="ib" data-act="fav" data-id="${t.id}" aria-pressed="${fav}" aria-label="${fav?"Remove from favorites":"Add to favorites"}">${ic("heart",fav)}</button><button class="ib" data-act="more" data-id="${t.id}" aria-label="More options for ${esc(t.title)}">${ic("more")}</button></div>`;
+  const fav=favs.includes(t.id),on=cur&&(cur.id===t.id||offKeyOf(cur.id)===offKeyOf(t.id));
+  const off=findOffline(t),k=offKeyOf(t.id),prog=dlProg[k];
+  const dlDot=off?`<span class="dl-dot" title="Downloaded Offline"><svg viewBox="0 0 24 24"><polyline points="7 13 12 18 17 13"/><line x1="12" y1="6" x2="12" y2="17"/></svg></span>`:"";
+  const sizeTxt=off&&off.offline&&off.size?` · ${fmtMB(off.size)}`:"";
+  const tag=(!off&&t.apiSrc)?`<span class="badge">${esc(t.apiSrc)}</span>`:"";
+  const dlBtn=t.blob&&!t.offline?"":`<button class="dl-btn${off?" done":prog!=null?" busy":""}" data-act="dl" data-id="${t.id}" data-dlk="${k}" aria-label="${off?"Downloaded offline":"Download for offline"}">${prog!=null?dlRingSvg(prog):ic(off?"dlcheck":"download")}</button>`;
+  return`<div class="row${on?" on":""}"><button class="rowmain" data-act="play" data-id="${t.id}" data-ctx="${ctx}" aria-label="Play ${esc(t.title)} by ${esc(t.artist)}">${cov(t)}<span class="meta"><b>${esc(t.title)}</b><small>${dlDot}${esc(t.artist)}${sizeTxt}${tag}</small></span>${on&&!isPaused()?'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>':""}</button>${dlBtn}<button class="ib" data-act="fav" data-id="${t.id}" aria-pressed="${fav}" aria-label="${fav?"Remove from favorites":"Add to favorites"}">${ic("heart",fav)}</button><button class="ib" data-act="more" data-id="${t.id}" aria-label="More options for ${esc(t.title)}">${ic("more")}</button></div>`;
 }
 const rows=(ids,ctx)=>ids.map(byId).filter(Boolean).map(t=>row(t,ctx)).join("");
 const disc=t=>`<div class="disc" aria-hidden="true"><div class="lbl" style="${t?covStyle(t):"background:linear-gradient(135deg,var(--accent),#8B4DFF)"}">${artUrl(t)?"":t?esc(t.title.trim().charAt(0).toUpperCase()):"B"}</div></div>`;
 
 function renderHome(){
   const rec=recents.filter(byId);
-  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.3</span></div>`;
+  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.5</span></div>`;
+  if(!navigator.onLine)h+=`<div class="off-banner">● Offline Mode — Apne Downloads bina internet suno</div>`;
   if(cur){
     h+=`<div class="hero">${disc(cur)}<h2>${esc(cur.title)}</h2><p>${esc(cur.artist)}</p><div class="btns"><button class="btn primary" data-act="npopen">Open player</button><button class="btn ghost" data-act="toggle">${isPaused()?"Resume":"Pause"}</button></div></div>`;
   }else{
@@ -1274,8 +1503,11 @@ function renderHome(){
       </div>`;
   h+=vipCard();
   if(rec.length)h+=`<div class="sec"><h2>Play again</h2><button class="link" data-act="clearhist">Clear</button></div><div class="shelf">${rec.slice(0,10).map(id=>{const t=byId(id);return`<button class="card" data-act="play" data-id="${t.id}" data-ctx="recent" aria-label="Play ${esc(t.title)}">${cov(t)}<b>${esc(t.title)}</b><small>${esc(t.artist)}</small></button>`}).join("")}</div>`;
-  h+=`<div class="sec"><h2>Starter Songs</h2><button class="link" data-act="play" data-id="${STARTERS[0].id}" data-ctx="starter">Play all</button></div>${rows(STARTERS.map(d=>d.id),"starter")}`;
-  if(userTracks.length)h+=`<div class="sec"><h2>On your phone</h2><button class="link" data-act="tab" data-id="lib">See all</button></div>${rows(userTracks.slice(0,5).map(t=>t.id),"lib")}`;
+  h+=`<div class="sec"><h2>Starter Songs</h2><div class="sec-acts"><button class="link" data-act="dlall" data-ctx="starter" style="color:#1DB954">⬇️ Save all</button><button class="link" data-act="play" data-id="${STARTERS[0].id}" data-ctx="starter">Play all</button></div></div>${rows(STARTERS.map(d=>d.id),"starter")}`;
+  const dls=offlineList();
+  if(dls.length)h+=`<div class="sec"><h2>Downloaded Offline</h2><button class="link" data-act="opendls">See all (${dls.length})</button></div>${rows(dls.slice(0,5).map(t=>t.id),"dl")}`;
+  const loc=localUploads();
+  if(loc.length)h+=`<div class="sec"><h2>On your phone</h2><button class="link" data-act="tab" data-id="lib">See all</button></div>${rows(loc.slice(0,5).map(t=>t.id),"lib")}`;
   $("#v-home").innerHTML=h;
 }
 function searchHits(){
@@ -1295,10 +1527,22 @@ function renderSearch(){
   $("#sres").innerHTML=h;
 }
 function renderLib(){
+  const dls=offlineList();
   const seg=(k,l)=>`<button role="tab" data-act="seg" data-id="${k}" aria-selected="${libSeg===k}">${l}</button>`;
-  let h=`<div class="brand"><div class="brand-l"><h1>Library</h1></div></div><div class="seg" role="tablist">${seg("songs","Songs")}${seg("fav","Favorites")}${seg("lists","Playlists")}</div>`;
-  if(libSeg==="songs"){
-    h+=`<div class="btns" style="justify-content:flex-start;margin-bottom:10px"><button class="btn ghost" data-act="add">${ic("plus")} Add songs</button></div>`+rows(all().map(t=>t.id),"lib");
+  let h=`<div class="brand"><div class="brand-l"><h1>Library</h1></div></div>`;
+  if(!navigator.onLine)h+=`<div class="off-banner">● Offline Mode — Ready to play</div>`;
+  h+=`<div class="seg" role="tablist">${seg("dl",dls.length?`Downloads (${dls.length})`:"Downloads")}${seg("songs","Songs")}${seg("fav","Favs")}${seg("lists","Playlists")}</div>`;
+  if(libSeg==="dl"){
+    const mb=fmtMB(totalOfflineBytes());
+    h+=`<div class="dl-card"><div><b>Offline Downloads</b><small>${dls.length} ${dls.length===1?"song":"songs"} · ${mb} saved in app</small></div><div class="btns">${dls.length?`<button class="btn primary" style="background:linear-gradient(135deg,#1DB954,#149643)" data-act="play" data-id="${dls[0].id}" data-ctx="dl">${ic("play")} Play</button>`:""}</div></div>`;
+    if(dls.length){
+      h+=`<div class="btns" style="justify-content:space-between;margin-bottom:10px"><button class="btn ghost" data-act="dlall" data-ctx="starter">⬇️ Download Starter Hits</button><button class="link" style="color:#E03E36" data-act="cleardls">Clear all</button></div>`;
+      h+=rows(dls.map(t=>t.id),"dl");
+    }else{
+      h+=`<div class="empty"><b>Abhi koi song download nahi hai</b>Kisi bhi song ke samne ⬇️ icon par tap karo — wo Spotify ki tarah app me save ho jayega aur bina internet bajega.<button class="btn primary" style="background:linear-gradient(135deg,#1DB954,#149643)" data-act="dlall" data-ctx="starter">⬇️ Download Starter Songs</button></div>`;
+    }
+  }else if(libSeg==="songs"){
+    h+=`<div class="btns" style="justify-content:flex-start;margin-bottom:10px"><button class="btn ghost" data-act="add">${ic("plus")} Add MP3s</button></div>`+rows(all().map(t=>t.id),"lib");
   }else if(libSeg==="fav"){
     const f=favs.filter(byId);
     h+=f.length?rows(f,"fav"):`<div class="empty"><b>No favorites yet</b>Tap the heart on any song to keep it here.</div>`;
@@ -1307,7 +1551,7 @@ function renderLib(){
     if(!l){openList=null;return renderLib()}
     const ids=l.ids.filter(byId);
     h+=`<button class="link" data-act="plback">‹ All playlists</button><div class="sec" style="margin-top:6px"><h2>${esc(l.name)}</h2><button class="link" data-act="pldel" data-id="${l.id}">Delete</button></div>`;
-    h+=ids.length?`<div class="btns" style="justify-content:flex-start;margin-bottom:10px"><button class="btn primary" data-act="play" data-id="${ids[0]}" data-ctx="pl:${l.id}">${ic("play")} Play all</button></div>${rows(ids,"pl:"+l.id)}`:`<div class="empty"><b>This playlist is empty</b>Open “More” on any song and choose “Add to playlist”.</div>`;
+    h+=ids.length?`<div class="btns" style="justify-content:flex-start;margin-bottom:10px"><button class="btn primary" data-act="play" data-id="${ids[0]}" data-ctx="pl:${l.id}">${ic("play")} Play all</button><button class="btn ghost" style="color:#1DB954" data-act="dlall" data-ctx="pl:${l.id}">⬇️ Download Playlist</button></div>${rows(ids,"pl:"+l.id)}`:`<div class="empty"><b>This playlist is empty</b>Open “More” on any song and choose “Add to playlist”.</div>`;
   }else{
     h+=`<div class="btns" style="justify-content:flex-start;margin-bottom:10px"><button class="btn ghost" data-act="newpl">${ic("plus")} New playlist</button></div>`;
     h+=lists.length?`<div class="glass-box">${lists.map(l=>`<button class="lrow" data-act="plopen" data-id="${l.id}"><span class="meta"><b>${esc(l.name)}</b><small>${l.ids.filter(byId).length} songs</small></span></button>`).join("")}</div>`:`<div class="empty"><b>No playlists yet</b>Group songs for the gym, travel, or late nights.</div>`;
@@ -1318,7 +1562,7 @@ function renderMe(){
   const th=store.get("theme","auto"),ac=store.get("accent","blue");
   const o=(act,id,l,on)=>`<button class="opt" data-act="${act}" data-id="${id}" aria-pressed="${on}">${l}</button>`;
   let h=`<div class="brand"><div class="brand-l"><h1>Profile</h1></div></div>
-  <div class="stats"><div class="stat"><b>${favs.filter(byId).length}</b><small>Favorites</small></div><div class="stat"><b>${played}</b><small>Plays</small></div><div class="stat"><b>${userTracks.length}</b><small>On phone</small></div></div>
+  <div class="stats"><div class="stat"><b>${favs.filter(byId).length}</b><small>Favorites</small></div><div class="stat"><b>${played}</b><small>Plays</small></div><div class="stat"><b>${offlineList().length}</b><small>Downloads</small></div></div>
   <div class="glass-box">
     ${accountRow()}${memRow()}
   </div>
@@ -1326,10 +1570,11 @@ function renderMe(){
     <div class="panelrow"><span>Theme</span><div class="opts">${o("theme","auto","Auto",th==="auto")}${o("theme","light","Light",th==="light")}${o("theme","dark","Dark",th==="dark")}${o("theme","amoled","AMOLED",th==="amoled")}</div></div>
     <div class="panelrow"><span>Accent</span><div class="opts">${o("accent","blue","Blue",ac==="blue")}${o("accent","green","Green",ac==="green")}${o("accent","violet","Violet",ac==="violet")}${o("accent","rose","Rose",ac==="rose")}</div></div>
     <div class="panelrow"><span>Sleep timer<br><small>${sleepAt?"Stops in ~"+Math.max(1,Math.round((sleepAt-Date.now())/60000))+" min":"Off"}</small></span><button class="btn ghost" data-act="sleep">${ic("moon")} Set</button></div>
+    <div class="panelrow"><span>Offline downloads<br><small>${offlineList().length} songs · ${fmtMB(totalOfflineBytes())}</small></span><button class="btn ghost" data-act="opendls">Manage</button></div>
     <div class="panelrow"><span>Play history</span><button class="btn ghost" data-act="clearhist">Clear</button></div>
     <div class="panelrow"><span>Reset app<br><small>Clears saved songs &amp; settings</small></span><button class="btn ghost" data-act="reset">Reset</button></div>
   </div>
-  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.3 ColorOS Glass · Fixed YT Engine + Direct API · Developed by Himanshu Mishra</small></p>`;
+  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.5 ColorOS Glass · Fixed YT Engine + Direct API · Developed by Himanshu Mishra</small></p>`;
   $("#v-me").innerHTML=h;
 }
 function renderMini(){
@@ -1351,7 +1596,7 @@ function renderNP(){
   const modeBtn=cur.yt?`<button class="pill${playingYT?" on":""}" data-act="mode">${playingYT?"🎵 Audio Mode":"▶️ Watch Video"}</button>`:"";
   const openYtBtn=cur.yt?`<a class="pill" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(cur.yt)}">↗️ YouTube</a>`:"";
   n.innerHTML=`<div id="np-bg" style="${bgArt}"></div>
-  <div class="nptop"><button class="ib" data-act="npclose" aria-label="Close player">${ic("down")}</button><span>${playingYT?"YouTube Video":cur.apiSrc?"Direct "+esc(cur.apiSrc):"Now Playing"}</span><button class="ib" data-act="more" data-id="${cur.id}" aria-label="More options">${ic("more")}</button></div>
+  <div class="nptop"><button class="ib" data-act="npclose" aria-label="Close player">${ic("down")}</button><span>${playingYT?"YouTube Video":isDownloaded(cur)?"● Offline Ready":cur.apiSrc?"Direct "+esc(cur.apiSrc):"Now Playing"}</span><button class="ib" data-act="more" data-id="${cur.id}" aria-label="More options">${ic("more")}</button></div>
   ${artBlock}
   <div class="np-card">
     <div class="npmeta"><div><h2>${esc(cur.title)}</h2><small>${esc(cur.artist)}</small></div><button class="ib" data-act="fav" data-id="${cur.id}" aria-pressed="${fav}" aria-label="${fav?"Remove from favorites":"Add to favorites"}">${ic("heart",fav)}</button></div>
@@ -1359,6 +1604,7 @@ function renderNP(){
       ${modeBtn}
       <button class="pill${speed!==1?" on":""}" data-act="speed">⚡ ${speed}x</button>
       <button class="pill" data-act="lyrics">🎤 Lyrics</button>
+      ${cur.blob&&!cur.offline?"":`<button class="pill${isDownloaded(cur)?" dl-done":""}" data-act="dl" data-id="${cur.id}" data-npdl="${offKeyOf(cur.id)}">${dlProg[offKeyOf(cur.id)]!=null?`⏳ Downloading ${dlProg[offKeyOf(cur.id)]}%`:isDownloaded(cur)?"✓ Downloaded":"⬇️ Download"}</button>`}
       <button class="pill" data-act="share">🔗 Share</button>
       ${openYtBtn}
     </div>
@@ -1455,6 +1701,12 @@ document.addEventListener("click",e=>{
     case"speed":cycleSpeed();break;
     case"lyrics":openLyrics();break;
     case"share":shareSong();break;
+    case"dl":closeSheet();saveOffline(id||(cur&&cur.id));break;
+    case"rmdl":removeOffline(id);break;
+    case"opendls":tab="lib";libSeg="dl";openList=null;render();$("#main").scrollTop=0;break;
+    case"cleardls":sheet(`<h3>Clear all downloads?</h3><p>Isse app me saved saare ${offlineList().length} offline songs (${fmtMB(totalOfflineBytes())}) delete ho jayenge.</p><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn danger" data-act="cleardlsgo">Clear all</button></div>`);break;
+    case"cleardlsgo":clearAllDownloads();break;
+    case"dlall":downloadBatch(listFor(b.dataset.ctx||"starter"));break;
     case"fav":saveOnline(id);favs=favs.includes(id)?favs.filter(x=>x!==id):favs.concat(id);store.set("favs",favs);render();break;
     case"npopen":if(cur){setNP(true);$("#np .ib")&&$("#np .ib").focus()}break;
     case"npclose":setNP(false);break;
@@ -1470,6 +1722,7 @@ document.addEventListener("click",e=>{
     case"more":{const t=byId(id);if(!t)return;
       sheet(`<h3>${esc(t.title)}</h3><p>${esc(t.artist)}</p>
       <button class="lrow" data-act="addpl" data-id="${id}">Add to playlist</button>
+      ${isDownloaded(t)?`<button class="lrow" data-act="rmdl" data-id="${findOffline(t).id}" style="color:#E03E36">Remove from Downloads</button>`:`<button class="lrow" data-act="dl" data-id="${id}" style="color:#1DB954">⬇️ Download Offline</button>`}
       <button class="lrow" data-act="playnext" data-id="${id}">Play next</button>
       ${t.blob?`<button class="lrow" data-act="rm" data-id="${id}" style="color:#E03E36">Remove from this phone</button>`:""}`);break}
     case"addpl":sheet(`<h3>Add to playlist</h3>${lists.map(l=>`<button class="lrow" data-act="addto" data-id="${l.id}" data-song="${id}">${esc(l.name)}</button>`).join("")}<button class="lrow" data-act="newpl" data-id="${id}">${ic("plus")} New playlist</button>`);break;
@@ -1516,12 +1769,16 @@ A.addEventListener("pause",render);
 A.addEventListener("ended",()=>step(1,true));
 A.addEventListener("error",()=>{if(cur&&!playingYT&&A.src)toast("Stream error — doosra song try karein.")});
 
+window.addEventListener("online",()=>{toast("Back online!");render()});
+window.addEventListener("offline",()=>{toast("Offline Mode — Downloads bina internet chalenge");render()});
+
 /* ---------- start ---------- */
 (async()=>{
   setTheme(store.get("theme","auto"));setAccent(store.get("accent","blue"));
   db=await openDB();
   const saved=await tx("readonly",s=>s.getAll());
   userTracks=Array.isArray(saved)?saved:[];
+  if(!navigator.onLine&&offlineList().length){tab="lib";libSeg="dl"}
   favs=favs.filter(byId);
 
   const params=new URLSearchParams(location.search);
