@@ -589,7 +589,7 @@ body.ytnp #np{overflow-y:auto}
       <label class="search"><span aria-hidden="true" id="sic"></span><input id="q" type="search" placeholder="Songs, artists, or moods" autocomplete="off" aria-label="Search songs or artists"></label>
       <div class="seg" role="tablist" id="src-seg">
         <button role="tab" data-act="srcmode" data-id="yt" aria-selected="true">▶️ YouTube (Full)</button>
-        <button role="tab" data-act="srcmode" data-id="audio" aria-selected="false">🎵 Direct Audio (iTunes)</button>
+        <button role="tab" data-act="srcmode" data-id="audio" aria-selected="false">🎵 Full MP3 + Audio</button>
       </div>
       <div class="chips">
         <button class="chip" data-act="quickq" data-q="Arijit Singh">❤️ Arijit Singh</button>
@@ -707,8 +707,8 @@ let db=null;
 const openDB=()=>new Promise(res=>{try{const r=indexedDB.open("beatnest",1);r.onupgradeneeded=()=>r.result.createObjectStore("tracks",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const tx=(mode,fn)=>new Promise(res=>{if(!db)return res(null);try{const t=db.transaction("tracks",mode),q=fn(t.objectStore("tracks"));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>res(null);t.onabort=()=>res(null)}catch(e){res(null)}});
 
-/* ---------- Direct Audio Streaming API (Apple iTunes) ---------- */
-async function fetchJSON(url,ms=4500){
+/* ---------- Full Audio Streaming & Download Engine (Audius Full MP3 + Apple iTunes) ---------- */
+async function fetchJSON(url,ms=5500){
   const ctrl=new AbortController();
   const id=setTimeout(()=>ctrl.abort(),ms);
   try{
@@ -718,7 +718,72 @@ async function fetchJSON(url,ms=4500){
   }finally{clearTimeout(id)}
 }
 
+const AUDIUS_BASES=["https://api.audius.co"];
+const STOP_WORDS=new Set(["official","video","audio","lyrics","lyrical","full","song","music","hd","4k","feat","ft","from","the","and","by","with","version","remix","cover","lofi","status"]);
+const NOISE_RE=/\((?:[^)]*)\)|\[(?:[^\]]*)\]|\b(?:official|video|audio|lyrics?|lyrical|full\s*song|music\s*video|hd|4k|uhd|teaser|trailer|t-?series|sony\s*music(?:\s*india)?|zee\s*music(?:\s*company)?|yrf|tips\s*official|saregama|speed\s*records|vevo|7clouds)\b/gi;
+
+function cleanTitleOnly(s){
+  let x=dec(String(s||"")).split("|")[0];
+  x=x.replace(NOISE_RE," ").replace(/\s*-\s*(from\b|full\b|official\b|lyrical\b|t-?series\b|sony\b|zee\b).*$/i,"");
+  x=x.replace(/[^\p{L}\p{N}\s'.-]/gu," ").replace(/\s+/g," ").trim();
+  return x.replace(/^[-–—\s]+|[-–—\s]+$/g,"").trim();
+}
+function cleanArtistOnly(s){
+  let x=dec(String(s||"")).replace(NOISE_RE," ").replace(/[^\p{L}\p{N}\s,&'-]/gu," ").replace(/\s+/g," ").trim();
+  if(/^(t-?series|sony music|zee music|yrf|tips|speed records|saregama|youtube|artist)$/i.test(x))return "";
+  return x;
+}
+function cleanMusicQuery(t){
+  const ct=cleanTitleOnly(t&&t.query?t.query:(t&&t.title)||"");
+  const ca=cleanArtistOnly(t&&!t.query?t.artist:"");
+  return (ct+(ca?" "+ca:"")).trim()||(t&&t.title)||"";
+}
+function titleWordScore(expected,candidate){
+  const words=s=>cleanTitleOnly(s).toLowerCase().replace(/\./g,"").replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(w=>w.length>=2&&!STOP_WORDS.has(w));
+  const ew=words(expected),cw=new Set(words(candidate));
+  if(!ew.length||!cw.size)return 0;
+  let hits=0;
+  for(const w of ew)if(cw.has(w))hits++;
+  return hits/ew.length;
+}
+function normalizeMime(rawType,url){
+  const s=(String(rawType||"")+" "+String(url||"")).toLowerCase();
+  if(s.includes("mpeg")||s.includes("mp3")||s.includes("audius"))return "audio/mpeg";
+  if(s.includes("ogg"))return "audio/ogg";
+  if(s.includes("webm"))return "audio/webm";
+  return "audio/mp4";
+}
+
+async function searchAudius(q,limit=12){
+  if(!q)return[];
+  for(const base of AUDIUS_BASES){
+    try{
+      const u=`${base}/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=BEATNEST&limit=${limit}`;
+      const j=await fetchJSON(u,5500);
+      const raw=(j&&Array.isArray(j.data)?j.data:[]).filter(x=>x&&x.id&&x.is_streamable!==false);
+      const mapped=raw.map(x=>{
+        const dur=Number(x.duration)||0;
+        const art=(x.artwork&&(x.artwork["480x480"]||x.artwork["150x150"]||x.artwork["1000x1000"]))||"";
+        return{
+          id:"au-"+x.id,
+          title:dec(x.title||"Untitled"),
+          artist:dec((x.user&&x.user.name)||"Artist"),
+          img:art,
+          audio:`${base}/v1/tracks/${encodeURIComponent(x.id)}/stream?app_name=BEATNEST`,
+          dur,
+          isFull:dur>=60,
+          apiSrc:dur>=60?`Full MP3 · ${fmt(dur)}`:"Audio Clip"
+        };
+      });
+      mapped.sort((a,b)=>(b.isFull?1:0)-(a.isFull?1:0)||b.dur-a.dur);
+      if(mapped.length)return mapped;
+    }catch(e){}
+  }
+  return[];
+}
+
 async function searchItunes(q,limit=15){
+  if(!q)return[];
   try{
     const u=`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&country=IN&limit=${limit}`;
     const j=await fetchJSON(u,5000);
@@ -728,26 +793,71 @@ async function searchItunes(q,limit=15){
       artist:x.artistName||"Artist",
       img:(x.artworkUrl100||"").replace("100x100bb","500x500bb"),
       audio:x.previewUrl,
-      apiSrc:"Preview"
+      dur:30,
+      isFull:false,
+      apiSrc:"30s Preview"
     }));
   }catch(e){return[]}
 }
 
 async function searchDirectAudio(q){
-  return await searchItunes(q,15);
+  const [au,it]=await Promise.all([searchAudius(q,12),searchItunes(q,10)]);
+  const full=au.filter(x=>x.isFull);
+  const rest=au.filter(x=>!x.isFull);
+  return full.concat(it,rest);
 }
 
 const streamCache={};
+async function resolveDownloadCandidates(t){
+  const cands=[];const seen=new Set();
+  const push=(url,isFull,label,img)=>{
+    if(!url||seen.has(url))return;
+    seen.add(url);
+    cands.push({url,isFull:!!isFull,label:label||"Audio",img:img||""});
+  };
+  if(t.audio)push(t.audio,t.isFull!=null?t.isFull:!/itunes\.apple\.com/i.test(t.audio),t.apiSrc||"Audio",t.img);
+  if(streamCache[t.id])push(streamCache[t.id].url,streamCache[t.id].isFull,streamCache[t.id].label,t.img);
+
+  const qFull=cleanMusicQuery(t);
+  const ct=cleanTitleOnly(t.title||t.query||"");
+  const ca=cleanArtistOnly(t&&t.artist?t.artist:"");
+  const queries=[qFull,ct].filter((x,i,a)=>x&&a.indexOf(x)===i);
+  const ctNormWords=ct.toLowerCase().replace(/\./g,"").replace(/[^\p{L}\p{N}\s]/gu," ").trim().split(/\s+/).filter(Boolean);
+  const shortSingle=ctNormWords.length===1&&ctNormWords[0].length<7;
+  const isAlt=s=>/\b(cover|remix|slowed|reverb|bootleg|lofi|instrumental|karaoke|fingerstyle|8d|mashup)\b/i.test(s||"");
+
+  for(const q of queries){
+    const au=await searchAudius(q,6);
+    const artistOk=x=>!shortSingle||!ca||titleWordScore(ca,x.title+" "+x.artist)>0;
+    const match=au.find(x=>x.isFull&&!isAlt(x.title)&&artistOk(x)&&titleWordScore(ct||q,x.title)>=0.6)
+      ||au.find(x=>x.isFull&&artistOk(x)&&titleWordScore(ct||q,x.title)>=0.6);
+    if(match){
+      push(match.audio,true,match.apiSrc,match.img);
+      break;
+    }
+  }
+  for(const q of queries){
+    const it=await searchItunes(q,3);
+    if(it.length){
+      it.slice(0,2).forEach(x=>push(x.audio,false,x.apiSrc,x.img));
+      break;
+    }
+  }
+  cands.sort((a,b)=>(b.isFull?1:0)-(a.isFull?1:0));
+  return cands;
+}
+
 async function resolveDirectStream(t){
   if(t.audio)return t.audio;
-  if(streamCache[t.id])return streamCache[t.id];
-  const q=t.query||(t.title+" "+t.artist).replace(/\(.*?\)|\[.*?\]|official|video|4k|hd|full song/gi,"").trim();
-  const it=await searchItunes(q,3);
-  if(it.length){
-    streamCache[t.id]=it[0].audio;
-    if(!t.img&&it[0].img)t.img=it[0].img;
-    t.apiSrc="Preview";
-    return it[0].audio;
+  if(streamCache[t.id])return streamCache[t.id].url;
+  const cands=await resolveDownloadCandidates(t);
+  if(cands.length){
+    const best=cands[0];
+    streamCache[t.id]=best;
+    if(!t.img&&best.img)t.img=best.img;
+    t.apiSrc=best.label;
+    t.isFull=best.isFull;
+    return best.url;
   }
   return null;
 }
@@ -814,7 +924,13 @@ const memRow=()=>"";
 
 async function urlFor(t){
   if(userUrl)URL.revokeObjectURL(userUrl);
-  userUrl=URL.createObjectURL(t.blob);return userUrl;
+  let blob=t.blob;
+  if(blob){
+    const raw=(blob.type||"").trim();
+    const safe=typeof normalizeMime==="function"?normalizeMime(raw,"audio/mp4"):(/x-m4p|m4p/i.test(raw)||!raw?"audio/mp4":raw);
+    if(safe&&raw!==safe)blob=new Blob([blob],{type:safe});
+  }
+  userUrl=URL.createObjectURL(blob);return userUrl;
 }
 function listFor(ctx){
   if(ctx==="dl")return offlineList().map(t=>t.id);
@@ -830,8 +946,10 @@ function listFor(ctx){
 
 async function playTrack(id,ctx,forceVideo=false,forceAudio=false){
   const t=byId(id);if(!t)return;
+  delete t._ytAltTried;delete t._audioRetried;
   const offHit=findOffline(t);
-  const useOfflineBlob=!!(offHit&&!forceVideo);
+  const offIsFull=!!(offHit&&(!offHit.offline||offHit.isFull||(offHit.size&&offHit.size>1600000)));
+  const useOfflineBlob=!!(offHit&&!forceVideo&&(offIsFull||!navigator.onLine||ctx==="dl"));
   if(ctx&&ctx!=="queue")queue=listFor(ctx);
   if(!queue.includes(id))queue=[id];
   cur=t;
@@ -842,10 +960,10 @@ async function playTrack(id,ctx,forceVideo=false,forceAudio=false){
       playingYT=false;
       stopYT();
       A.src=await urlFor(offHit);A.playbackRate=speed;await A.play();syncYT();
-    }else if((t.audio||forceAudio)&&!forceVideo){
+    }else if(((t.audio&&(t.isFull!==false||!t.yt))||forceAudio)&&!forceVideo){
       playingYT=false;
       stopYT();
-      if(!t.audio){toast("Loading audio preview...");render();}
+      if(!t.audio){toast("Loading HD audio...");render();}
       const stream=t.audio||await resolveDirectStream(t);
       if(stream){
         t.audio=stream;
@@ -871,7 +989,7 @@ async function playTrack(id,ctx,forceVideo=false,forceAudio=false){
     }else{
       playingYT=false;
       stopYT();
-      toast("Loading audio preview...");render();
+      toast("Loading HD audio...");render();
       const stream=await resolveDirectStream(t);
       if(stream){
         t.audio=stream;
@@ -896,7 +1014,7 @@ async function playTrack(id,ctx,forceVideo=false,forceAudio=false){
 
   recents=[id].concat(recents.filter(x=>x!==id)).slice(0,20);store.set("recents",recents);
   played++;store.set("played",played);
-  track("play_track",{source:useOfflineBlob?(offHit.offline?"offline_download":"local"):playingYT?"youtube":"itunes_api"});
+  track("play_track",{source:useOfflineBlob?(offHit.offline?"offline_download":"local"):playingYT?"youtube":(t.isFull?"audius_full":"itunes_api")});
   meta();render();
 }
 
@@ -960,9 +1078,80 @@ function shareSong(){
 }
 
 
+const _nativeDlPending={};
+let _nativeDlSeq=0;
+window.__bnNativeDlProg=(reqId,pct)=>{
+  const p=_nativeDlPending[reqId];
+  if(!p)return;
+  const val=Math.max(5,Math.min(96,Number(pct)||10));
+  if(p.key){dlProg[p.key]=val;updateDlUI(p.key,val)}
+};
+window.__bnNativeDlDone=(reqId,localUrl,mime)=>{
+  const p=_nativeDlPending[reqId];
+  if(!p)return;
+  clearTimeout(p.timer);
+  delete _nativeDlPending[reqId];
+  p.resolve({localUrl,mime:normalizeMime(mime,p.url)});
+};
+window.__bnNativeDlErr=(reqId,errMsg)=>{
+  const p=_nativeDlPending[reqId];
+  if(!p)return;
+  clearTimeout(p.timer);
+  delete _nativeDlPending[reqId];
+  p.reject(new Error(errMsg||"Native download failed"));
+};
+function hasNativeDl(){
+  const hasAnd=!!(window.BeatnestAndroid&&typeof window.BeatnestAndroid.downloadAudio==="function");
+  const hasWin=!!(window.chrome&&window.chrome.webview&&typeof window.chrome.webview.postMessage==="function");
+  return hasAnd||hasWin;
+}
+async function validateAudioBlob(blob,rawType,url){
+  if(!blob||blob.size<4096)throw new Error("Audio payload too small");
+  const head=await blob.slice(0,64).text().catch(()=>"");
+  if(/^\s*(?:<!doctype|<html|\{"(?:error|message|status)")/i.test(head))throw new Error("Non-audio payload received");
+  const safeType=normalizeMime(rawType||blob.type,url);
+  return blob.type===safeType?blob:new Blob([blob],{type:safeType});
+}
+function nativeDownloadBlob(url,key){
+  return new Promise((resolve,reject)=>{
+    const hasAnd=!!(window.BeatnestAndroid&&typeof window.BeatnestAndroid.downloadAudio==="function");
+    const hasWin=!!(window.chrome&&window.chrome.webview&&typeof window.chrome.webview.postMessage==="function");
+    if(!hasAnd&&!hasWin)return reject(new Error("No native bridge"));
+    const reqId="dl_"+(++_nativeDlSeq)+"_"+Date.now();
+    const timer=setTimeout(()=>{
+      delete _nativeDlPending[reqId];
+      reject(new Error("Native download timeout"));
+    },45000);
+    _nativeDlPending[reqId]={key,url,timer,resolve,reject};
+    try{
+      if(hasAnd)window.BeatnestAndroid.downloadAudio(reqId,url);
+      else window.chrome.webview.postMessage(JSON.stringify({cmd:"downloadAudio",reqId,url}));
+    }catch(e){
+      clearTimeout(timer);
+      delete _nativeDlPending[reqId];
+      reject(e);
+    }
+  }).then(async ({localUrl,mime})=>{
+    const r=await fetch(localUrl);
+    if(!r.ok)throw new Error("Local cache HTTP "+r.status);
+    const raw=await r.blob();
+    const cleanBlob=await validateAudioBlob(raw,mime||raw.type,url);
+    if(key){dlProg[key]=100;updateDlUI(key,100)}
+    return cleanBlob;
+  });
+}
+
 async function fetchAudioBlobWithProgress(url,key){
-  const r=await fetch(url);
+  const ctrl=new AbortController();
+  const hdrTimer=setTimeout(()=>ctrl.abort(),12000);
+  let r;
+  try{
+    r=await fetch(url,{signal:ctrl.signal});
+  }finally{clearTimeout(hdrTimer)}
   if(!r.ok)throw new Error("HTTP "+r.status);
+  const rawCt=(r.headers.get("content-type")||"").toLowerCase();
+  if(rawCt.includes("text/html")||rawCt.includes("application/json"))throw new Error("Invalid audio MIME: "+rawCt);
+  const safeType=normalizeMime(rawCt,url);
   const total=Number(r.headers.get("content-length"))||0;
   if(r.body&&r.body.getReader){
     const reader=r.body.getReader();
@@ -975,15 +1164,25 @@ async function fetchAudioBlobWithProgress(url,key){
       chunks.push(value);
       got+=value.byteLength;
       const pct=total>0?Math.min(99,Math.round(got/total*100)):(fake=Math.min(92,fake+8));
-      dlProg[key]=pct;
-      updateDlUI(key,pct);
+      if(key){dlProg[key]=pct;updateDlUI(key,pct)}
     }
-    const type=r.headers.get("content-type")||"audio/mp4";
-    return new Blob(chunks,{type});
+    const clean=await validateAudioBlob(new Blob(chunks,{type:safeType}),safeType,url);
+    if(key){dlProg[key]=100;updateDlUI(key,100)}
+    return clean;
   }
-  const blob=await r.blob();
-  dlProg[key]=100;updateDlUI(key,100);
-  return blob;
+  const raw=await r.blob();
+  const clean=await validateAudioBlob(raw,rawCt||raw.type,url);
+  if(key){dlProg[key]=100;updateDlUI(key,100)}
+  return clean;
+}
+
+async function downloadAudioRobust(url,key){
+  try{
+    return await fetchAudioBlobWithProgress(url,key);
+  }catch(browserErr){
+    if(hasNativeDl())return await nativeDownloadBlob(url,key);
+    throw browserErr;
+  }
 }
 
 async function saveOffline(id,silent=false){
@@ -993,7 +1192,8 @@ async function saveOffline(id,silent=false){
   if(existing){
     if(!silent){
       if(existing.offline){
-        sheet(`<h3>Downloaded Offline</h3><p>${esc(t.title)} (${fmtMB(existing.size||(existing.blob&&existing.blob.size))}) aapke app me bina internet sunne ke liye saved hai.</p><div class="btns"><button class="btn ghost" data-act="close">Keep</button><button class="btn danger" data-act="rmdl" data-id="${existing.id}">Remove Download</button></div>`);
+        const kindTag=(existing.isFull||(existing.size&&existing.size>1600000))?" · Full Song":" · 30s Preview";
+        sheet(`<h3>Downloaded Offline</h3><p>${esc(t.title)} (${fmtMB(existing.size||(existing.blob&&existing.blob.size))}${kindTag}) aapke app me bina internet sunne ke liye saved hai.</p><div class="btns"><button class="btn ghost" data-act="close">Keep</button><button class="btn danger" data-act="rmdl" data-id="${existing.id}">Remove Download</button></div>`);
       }else{
         toast("Ye song pehle se aapke phone me saved hai!");
       }
@@ -1009,29 +1209,20 @@ async function saveOffline(id,silent=false){
   if(!silent)toast("Downloading: "+t.title);
 
   try{
-    /* Collect candidate audio URLs (cached/direct -> Apple iTunes) */
-    const urls=[];
-    if(t.audio)urls.push(t.audio);
-    else{
-      const resolved=await resolveDirectStream(t);
-      if(resolved){t.audio=resolved;urls.push(resolved)}
-    }
-    let blob=null;
-    for(const u of urls){
+    const cands=await resolveDownloadCandidates(t);
+    if(!cands.length)throw new Error("No audio stream candidates found");
+    let blob=null,picked=null;
+    for(const c of cands){
       try{
-        blob=await fetchAudioBlobWithProgress(u,key);
-        if(blob&&blob.size>4096)break;
+        const b=await downloadAudioRobust(c.url,key);
+        if(b&&b.size>4096){blob=b;picked=c;break}
       }catch(e){blob=null}
     }
-    /* Secondary fallback: try iTunes preview if main stream blocked CORS */
-    if(!blob){
-      const q=t.query||(t.title+" "+t.artist).replace(/\(.*?\)|\[.*?\]|official|video|4k|hd|full song/gi,"").trim();
-      const it=await searchItunes(q,2);
-      if(it.length){
-        try{blob=await fetchAudioBlobWithProgress(it[0].audio,key)}catch(e){blob=null}
-      }
-    }
     if(!blob)throw new Error("Could not download audio stream");
+
+    const isFullSong=!!((picked&&picked.isFull)||blob.size>1600000);
+    const apiLabel=isFullSong?"Full Offline":((picked&&picked.label)||"30s Preview");
+    if(!t.img&&picked&&picked.img)t.img=picked.img;
 
     const offTrack={
       id:key,
@@ -1042,6 +1233,8 @@ async function saveOffline(id,silent=false){
       yt:t.yt||"",
       blob,
       size:blob.size,
+      isFull:isFullSong,
+      apiSrc:apiLabel,
       savedAt:Date.now(),
       offline:true
     };
@@ -1050,7 +1243,11 @@ async function saveOffline(id,silent=false){
     await tx("readwrite",s=>s.put(offTrack));
     try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
     delete dlProg[key];
-    if(!silent)toast("✓ Downloaded! Bina internet Downloads tab me suno.");
+    if(!silent){
+      toast(isFullSong
+        ? `✓ Full Song Downloaded (${fmtMB(blob.size)}) — Bina internet suno!`
+        : `✓ Saved Offline (${fmtMB(blob.size)} · 30s Preview)`);
+    }
     render();
     return true;
   }catch(e){
@@ -1198,17 +1395,41 @@ async function fallbackYTToAudio(reason){
   clearTimeout(ytBootTimer);
   ytPaused=true;
   if(!cur)return;
-  toast(reason+" — Direct HD Audio chala rahe hain...");
-  const stream=await resolveDirectStream(cur);
-  if(stream){
-    playingYT=false;
-    cur.audio=stream;
-    saveOnline(cur.id);
-    syncYT();
-    A.src=stream;A.playbackRate=speed;
-    try{await A.play()}catch(e){}
-    render();
-    return;
+  if(!cur._ytAltTried&&CFG.ytKey&&location.protocol!=="file:"){
+    cur._ytAltTried=true;
+    toast("Alternate YouTube audio dhoondh rahe hain...");
+    try{
+      const altQ=(cleanTitleOnly(cur.title||cur.query)||cur.title)+" lyrics audio full song";
+      const j=await fetchJSON("https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=8&q="+encodeURIComponent(altQ)+"&key="+encodeURIComponent(CFG.ytKey),5500);
+      const items=(j&&j.items||[]).filter(it=>it.id&&it.id.videoId&&it.id.videoId!==cur.yt);
+      const best=items.find(it=>/lyric|audio|full/i.test(it.snippet&&it.snippet.title||""))||items[0];
+      if(best){
+        const altVid=best.id.videoId;
+        cur.yt=altVid;
+        saveOnline(cur.id);
+        playingYT=true;
+        loadYT(altVid);
+        render();
+        return;
+      }
+    }catch(e){}
+  }
+  const cands=await resolveDownloadCandidates(cur);
+  for(const c of cands){
+    try{
+      playingYT=false;
+      cur.audio=c.url;
+      cur.isFull=c.isFull;
+      cur.apiSrc=c.label;
+      if(!cur.img&&c.img)cur.img=c.img;
+      saveOnline(cur.id);
+      syncYT();
+      A.src=c.url;A.playbackRate=speed;
+      await A.play();
+      toast(reason+(c.isFull?" — Full MP3 Audio chala rahe hain!":" — 30s Audio Preview chal raha hai"));
+      render();
+      return;
+    }catch(e){cur.audio=null}
   }
   if(location.protocol==="file:"){
     toast("Local file par YouTube block hai — GitHub link par open karein ya Direct Audio use karein.");
@@ -1403,7 +1624,7 @@ function row(t,ctx){
   const fav=favs.includes(t.id),on=cur&&(cur.id===t.id||offKeyOf(cur.id)===offKeyOf(t.id));
   const off=findOffline(t),k=offKeyOf(t.id),prog=dlProg[k];
   const dlDot=off?`<span class="dl-dot" title="Downloaded Offline"><svg viewBox="0 0 24 24"><polyline points="7 13 12 18 17 13"/><line x1="12" y1="6" x2="12" y2="17"/></svg></span>`:"";
-  const sizeTxt=off&&off.offline&&off.size?` · ${fmtMB(off.size)}`:"";
+  const sizeTxt=off&&off.offline&&off.size?` · ${fmtMB(off.size)}${off.isFull||off.size>1600000?" · Full":off.apiSrc==="30s Preview"?" · 30s":""}`:"";
   const tag=(!off&&t.apiSrc)?`<span class="badge">${esc(t.apiSrc)}</span>`:"";
   const dlBtn=t.blob&&!t.offline?"":`<button class="dl-btn${off?" done":prog!=null?" busy":""}" data-act="dl" data-id="${t.id}" data-dlk="${k}" aria-label="${off?"Downloaded offline":"Download for offline"}">${prog!=null?dlRingSvg(prog):ic(off?"dlcheck":"download")}</button>`;
   return`<div class="row${on?" on":""}"><button class="rowmain" data-act="play" data-id="${t.id}" data-ctx="${ctx}" aria-label="Play ${esc(t.title)} by ${esc(t.artist)}">${cov(t)}<span class="meta"><b>${esc(t.title)}</b><small>${dlDot}${esc(t.artist)}${sizeTxt}${tag}</small></span>${on&&!isPaused()?'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>':""}</button>${dlBtn}<button class="ib" data-act="fav" data-id="${t.id}" aria-pressed="${fav}" aria-label="${fav?"Remove from favorites":"Add to favorites"}">${ic("heart",fav)}</button><button class="ib" data-act="more" data-id="${t.id}" aria-label="More options for ${esc(t.title)}">${ic("more")}</button></div>`;
@@ -1413,12 +1634,12 @@ const disc=t=>`<div class="disc" aria-hidden="true"><div class="lbl" style="${t?
 
 function renderHome(){
   const rec=recents.filter(byId);
-  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.8 FREE</span></div>`;
+  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v7.9 FREE</span></div>`;
   if(!navigator.onLine)h+=`<div class="off-banner">● Offline Mode — Apne Downloads bina internet suno</div>`;
   if(cur){
     h+=`<div class="hero">${disc(cur)}<h2>${esc(cur.title)}</h2><p>${esc(cur.artist)}</p><div class="btns"><button class="btn primary" data-act="npopen">Open player</button><button class="btn ghost" data-act="toggle">${isPaused()?"Resume":"Pause"}</button></div></div>`;
   }else{
-    h+=`<div class="hero">${disc(STARTERS[0])}<h2>Your music, crystal clear</h2><p>YouTube Full Streaming + Audio Previews + Offline MP3s for Android &amp; Windows.</p><div class="btns"><button class="btn primary" data-act="play" data-id="${STARTERS[0].id}" data-ctx="starter">${ic("play")} Play Hits</button><button class="btn ghost" data-act="add">${ic("plus")} Add MP3s</button><button class="btn ghost" data-act="tab" data-id="search">Search</button></div></div>`;
+    h+=`<div class="hero">${disc(STARTERS[0])}<h2>Your music, crystal clear</h2><p>YouTube Full Streaming + Full Offline MP3s for Android, Windows &amp; Web.</p><div class="btns"><button class="btn primary" data-act="play" data-id="${STARTERS[0].id}" data-ctx="starter">${ic("play")} Play Hits</button><button class="btn ghost" data-act="add">${ic("plus")} Add MP3s</button><button class="btn ghost" data-act="tab" data-id="search">Search</button></div></div>`;
   }
   h+=`<div class="sec"><h2>Quick Vibes</h2></div>
       <div class="chips">
@@ -1501,7 +1722,7 @@ function renderMe(){
     <div class="panelrow"><span>Play history</span><button class="btn ghost" data-act="clearhist">Clear</button></div>
     <div class="panelrow"><span>Reset app<br><small>Clears saved songs &amp; settings</small></span><button class="btn ghost" data-act="reset">Reset</button></div>
   </div>
-  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.8 ColorOS Glass · YouTube + iTunes API · Android &amp; Windows · Developed by Himanshu Mishra</small></p>`;
+  <p style="margin-top:20px;text-align:center"><small>BEATNEST v7.9 ColorOS Glass · YouTube + Audius Full MP3 + iTunes · Android &amp; Windows · Developed by Himanshu Mishra</small></p>`;
   $("#v-me").innerHTML=h;
 }
 function renderMini(){
@@ -1697,7 +1918,28 @@ A.addEventListener("loadedmetadata",tick);
 A.addEventListener("play",render);
 A.addEventListener("pause",render);
 A.addEventListener("ended",()=>step(1,true));
-A.addEventListener("error",()=>{if(cur&&!playingYT&&A.src)toast("Stream error — doosra song try karein.")});
+A.addEventListener("error",async()=>{
+  if(!cur||playingYT||!A.getAttribute("src"))return;
+  const snap=cur;
+  if(!snap.blob&&!snap._audioRetried){
+    snap._audioRetried=true;
+    const failedUrl=snap.audio;
+    snap.audio=null;
+    const cands=await resolveDownloadCandidates(snap);
+    if(cur!==snap||playingYT)return;
+    const next=cands.find(c=>c.url!==failedUrl);
+    if(next){
+      try{
+        snap.audio=next.url;snap.isFull=next.isFull;snap.apiSrc=next.label;
+        A.src=next.url;A.playbackRate=speed;await A.play();render();return;
+      }catch(e){if(cur!==snap)return}
+    }
+    if(snap.yt){
+      playingYT=true;A.pause();A.removeAttribute("src");setNP(true);loadYT(snap.yt);render();return;
+    }
+  }
+  toast("Stream error — doosra song try karein.");
+});
 
 window.addEventListener("online",()=>{toast("Back online!");render()});
 window.addEventListener("offline",()=>{toast("Offline Mode — Downloads bina internet chalenge");render()});

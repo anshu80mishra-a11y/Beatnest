@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net.Http;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -15,10 +18,25 @@ public sealed class MainForm : Form
     private const string AppHost = "anshu80mishra-a11y.github.io";
     private const string AppUrl = "https://" + AppHost + "/Beatnest/";
 
+    private static readonly HttpClient DownloadHttp = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = true,
+        MaxAutomaticRedirections = 6
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(60)
+    };
+
     private readonly WebView2 _webView;
     private readonly NotifyIcon _trayIcon;
     private readonly byte[] _htmlBytes;
+    private readonly ConcurrentDictionary<string, (byte[] Bytes, string Mime)> _dlCache = new();
     private bool _exiting = false;
+
+    static MainForm()
+    {
+        DownloadHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 BEATNEST/7.9");
+    }
 
     public MainForm()
     {
@@ -167,36 +185,71 @@ public sealed class MainForm : Form
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
 
-            if (_htmlBytes.Length > 0)
+            core.AddWebResourceRequestedFilter(
+                "https://" + AppHost + "/Beatnest*",
+                CoreWebView2WebResourceContext.All
+            );
+
+            core.WebResourceRequested += (_, e) =>
             {
-                core.AddWebResourceRequestedFilter(
-                    "https://" + AppHost + "/Beatnest*",
-                    CoreWebView2WebResourceContext.Document
-                );
-                core.WebResourceRequested += (_, e) =>
+                if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out Uri? uri))
                 {
-                    if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out Uri? uri))
+                    return;
+                }
+                if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(uri.Host, AppHost, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+                string p = uri.AbsolutePath;
+                if (_htmlBytes.Length > 0 && (p == "/Beatnest" || p == "/Beatnest/" || p == "/Beatnest/index.html"))
+                {
+                    MemoryStream ms = new MemoryStream(_htmlBytes, writable: false);
+                    e.Response = env.CreateWebResourceResponse(
+                        ms,
+                        200,
+                        "OK",
+                        "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"
+                    );
+                    return;
+                }
+                const string dlPrefix = "/Beatnest/__native_dl/";
+                if (p.StartsWith(dlPrefix, StringComparison.Ordinal))
+                {
+                    string safeId = SanitizeKey(p.Substring(dlPrefix.Length));
+                    if (!string.IsNullOrEmpty(safeId) && _dlCache.TryRemove(safeId, out var entry))
                     {
-                        return;
-                    }
-                    if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
-                        || !string.Equals(uri.Host, AppHost, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return;
-                    }
-                    string p = uri.AbsolutePath;
-                    if (p == "/Beatnest" || p == "/Beatnest/" || p == "/Beatnest/index.html")
-                    {
-                        MemoryStream ms = new MemoryStream(_htmlBytes, writable: false);
+                        MemoryStream ms = new MemoryStream(entry.Bytes, writable: false);
                         e.Response = env.CreateWebResourceResponse(
                             ms,
                             200,
                             "OK",
-                            "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"
+                            $"Content-Type: {entry.Mime}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store"
                         );
                     }
-                };
-            }
+                }
+            };
+
+            core.WebMessageReceived += (_, e) =>
+            {
+                try
+                {
+                    string json = e.TryGetWebMessageAsString();
+                    if (string.IsNullOrWhiteSpace(json)) return;
+                    using JsonDocument doc = JsonDocument.Parse(json);
+                    JsonElement root = doc.RootElement;
+                    string? cmd = root.TryGetProperty("cmd", out var cProp) ? cProp.GetString() : null;
+                    if (cmd == "downloadAudio")
+                    {
+                        string reqId = root.TryGetProperty("reqId", out var rProp) ? (rProp.GetString() ?? "") : "";
+                        string url = root.TryGetProperty("url", out var uProp) ? (uProp.GetString() ?? "") : "";
+                        _ = DownloadAudioInBackgroundAsync(reqId, url);
+                    }
+                }
+                catch
+                {
+                }
+            };
 
             core.NavigationStarting += (_, e) =>
             {
@@ -265,6 +318,108 @@ public sealed class MainForm : Form
             }
             Close();
         }
+    }
+
+    private async Task DownloadAudioInBackgroundAsync(string reqId, string url)
+    {
+        string safeId = SanitizeKey(reqId);
+        if (string.IsNullOrEmpty(safeId) || string.IsNullOrEmpty(url)
+            || (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            && !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+        {
+            DispatchJs($"window.__bnNativeDlErr&&window.__bnNativeDlErr({JsonSerializer.Serialize(reqId)},'Invalid URL');");
+            return;
+        }
+
+        try
+        {
+            using HttpResponseMessage resp = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            resp.EnsureSuccessStatusCode();
+
+            string rawCt = resp.Content.Headers.ContentType?.MediaType ?? "";
+            string mime = NormalizeAudioMime(rawCt, url);
+            long total = resp.Content.Headers.ContentLength ?? 0;
+
+            using Stream rs = await resp.Content.ReadAsStreamAsync();
+            using MemoryStream ms = new MemoryStream();
+            byte[] buf = new byte[16384];
+            int read;
+            long got = 0;
+            int lastPct = 0;
+
+            while ((read = await rs.ReadAsync(buf, 0, buf.Length)) > 0)
+            {
+                got += read;
+                if (got > 35L * 1024L * 1024L)
+                {
+                    throw new IOException("Audio exceeds 35 MB limit");
+                }
+                ms.Write(buf, 0, read);
+                if (total > 0)
+                {
+                    int pct = (int)Math.Min(98, (got * 100L) / total);
+                    if (pct - lastPct >= 8)
+                    {
+                        lastPct = pct;
+                        DispatchJs($"window.__bnNativeDlProg&&window.__bnNativeDlProg({JsonSerializer.Serialize(reqId)},{pct});");
+                    }
+                }
+            }
+
+            byte[] bytes = ms.ToArray();
+            if (bytes.Length < 4096)
+            {
+                throw new IOException("Empty audio response");
+            }
+
+            _dlCache[safeId] = (bytes, mime);
+            string localUrl = $"https://{AppHost}/Beatnest/__native_dl/{safeId}";
+            DispatchJs($"window.__bnNativeDlDone&&window.__bnNativeDlDone({JsonSerializer.Serialize(reqId)},{JsonSerializer.Serialize(localUrl)},{JsonSerializer.Serialize(mime)});");
+        }
+        catch (Exception ex)
+        {
+            DispatchJs($"window.__bnNativeDlErr&&window.__bnNativeDlErr({JsonSerializer.Serialize(reqId)},{JsonSerializer.Serialize(ex.Message)});");
+        }
+    }
+
+    private void DispatchJs(string script)
+    {
+        if (IsDisposed || _webView.IsDisposed) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed && _webView.CoreWebView2 != null)
+                {
+                    _ = _webView.CoreWebView2.ExecuteScriptAsync(script);
+                }
+            });
+        }
+        catch
+        {
+        }
+    }
+
+    private static string NormalizeAudioMime(string rawCt, string url)
+    {
+        string lower = (rawCt + " " + url).ToLowerInvariant();
+        if (lower.Contains("mpeg") || lower.Contains(".mp3") || lower.Contains("mp3")) return "audio/mpeg";
+        if (lower.Contains("ogg")) return "audio/ogg";
+        if (lower.Contains("webm")) return "audio/webm";
+        return "audio/mp4";
+    }
+
+    private static string SanitizeKey(string raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "";
+        char[] buf = new char[Math.Min(64, raw.Length)];
+        int n = 0;
+        foreach (char c in raw)
+        {
+            if (n >= buf.Length) break;
+            if (char.IsLetterOrDigit(c) || c == '-' || c == '_') buf[n++] = c;
+        }
+        return new string(buf, 0, n);
     }
 
     private void RunPlayerScript(string cmd)

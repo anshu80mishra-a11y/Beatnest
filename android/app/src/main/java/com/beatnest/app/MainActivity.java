@@ -36,13 +36,20 @@ import androidx.core.content.ContextCompat;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -52,6 +59,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String APP_HOST = "anshu80mishra-a11y.github.io";
     private static final String APP_URL = "https://" + APP_HOST + "/Beatnest/";
 
+    private static final ExecutorService DL_POOL = Executors.newFixedThreadPool(2);
     private static volatile WeakReference<MainActivity> activeInstance = new WeakReference<>(null);
 
     private WebView webView;
@@ -349,6 +357,25 @@ public class MainActivity extends AppCompatActivity {
                             headers.put("Cache-Control", "no-store");
                             return new WebResourceResponse("text/html", "UTF-8", 200, "OK", headers, is);
                         } catch (IOException ignored) {
+                        }
+                    } else if (path.startsWith("/Beatnest/__native_dl/")) {
+                        String rawId = path.substring("/Beatnest/__native_dl/".length());
+                        String safeId = rawId.replaceAll("[^a-zA-Z0-9_-]", "");
+                        if (!safeId.isEmpty()) {
+                            File f = new File(getCacheDir(), "bn_dl_" + safeId);
+                            if (f.exists() && f.length() > 0) {
+                                try {
+                                    String mime = url.getQueryParameter("m");
+                                    if (mime == null || mime.trim().isEmpty()) {
+                                        mime = "audio/mp4";
+                                    }
+                                    Map<String, String> headers = new HashMap<>();
+                                    headers.put("Cache-Control", "no-store");
+                                    headers.put("Access-Control-Allow-Origin", "*");
+                                    return new WebResourceResponse(mime, null, 200, "OK", headers, new FileInputStream(f));
+                                } catch (IOException ignored) {
+                                }
+                            }
                         }
                     }
                 }
@@ -719,6 +746,116 @@ public class MainActivity extends AppCompatActivity {
                 }
             });
             return ok;
+        }
+
+        @JavascriptInterface
+        public void downloadAudio(String reqId, String urlStr) {
+            if (reqId == null || urlStr == null || (!urlStr.startsWith("https://") && !urlStr.startsWith("http://"))) {
+                runNativeDlJs("window.__bnNativeDlErr&&window.__bnNativeDlErr(" + JSONObject.quote(reqId != null ? reqId : "") + ",'Invalid URL');");
+                return;
+            }
+            String safeId = reqId.replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safeId.isEmpty()) {
+                runNativeDlJs("window.__bnNativeDlErr&&window.__bnNativeDlErr(" + JSONObject.quote(reqId) + ",'Invalid ID');");
+                return;
+            }
+            DL_POOL.execute(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    cleanOldDownloadCache();
+                    String curUrl = urlStr;
+                    for (int hop = 0; hop < 6; hop++) {
+                        conn = (HttpURLConnection) new URL(curUrl).openConnection();
+                        conn.setConnectTimeout(8000);
+                        conn.setReadTimeout(35000);
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) BEATNEST/7.9");
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty()) throw new IOException("Empty redirect");
+                            curUrl = new URL(new URL(curUrl), loc).toString();
+                            continue;
+                        }
+                        if (code < 200 || code >= 300) {
+                            throw new IOException("HTTP " + code);
+                        }
+                        break;
+                    }
+                    if (conn == null) throw new IOException("Connection failed");
+
+                    String rawCt = conn.getContentType();
+                    String mime = normalizeAudioMime(rawCt, curUrl);
+                    int total = conn.getContentLength();
+                    File outFile = new File(getCacheDir(), "bn_dl_" + safeId);
+                    long got = 0;
+                    int lastPct = 0;
+                    try (InputStream is = conn.getInputStream();
+                         FileOutputStream fos = new FileOutputStream(outFile)) {
+                        byte[] buf = new byte[16384];
+                        int read;
+                        while ((read = is.read(buf)) != -1) {
+                            got += read;
+                            if (got > 35L * 1024L * 1024L) {
+                                throw new IOException("File too large");
+                            }
+                            fos.write(buf, 0, read);
+                            if (total > 0) {
+                                int pct = (int) Math.min(98, (got * 100L) / total);
+                                if (pct - lastPct >= 8) {
+                                    lastPct = pct;
+                                    runNativeDlJs("window.__bnNativeDlProg&&window.__bnNativeDlProg(" + JSONObject.quote(reqId) + "," + pct + ");");
+                                }
+                            }
+                        }
+                    }
+                    if (outFile.length() < 4096) {
+                        //noinspection ResultOfMethodCallIgnored
+                        outFile.delete();
+                        throw new IOException("Empty audio");
+                    }
+                    String localUrl = "https://" + APP_HOST + "/Beatnest/__native_dl/" + safeId + "?m=" + Uri.encode(mime);
+                    runNativeDlJs("window.__bnNativeDlDone&&window.__bnNativeDlDone("
+                            + JSONObject.quote(reqId) + ","
+                            + JSONObject.quote(localUrl) + ","
+                            + JSONObject.quote(mime) + ");");
+                } catch (Exception e) {
+                    runNativeDlJs("window.__bnNativeDlErr&&window.__bnNativeDlErr("
+                            + JSONObject.quote(reqId) + ","
+                            + JSONObject.quote(String.valueOf(e.getMessage())) + ");");
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            });
+        }
+
+        private void runNativeDlJs(String js) {
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed() && webView != null) {
+                    webView.evaluateJavascript(js, null);
+                }
+            });
+        }
+
+        private String normalizeAudioMime(@Nullable String rawCt, String url) {
+            String s = ((rawCt != null ? rawCt : "") + " " + url).toLowerCase();
+            if (s.contains("mpeg") || s.contains(".mp3") || s.contains("mp3")) return "audio/mpeg";
+            if (s.contains("ogg")) return "audio/ogg";
+            if (s.contains("webm")) return "audio/webm";
+            return "audio/mp4";
+        }
+
+        private void cleanOldDownloadCache() {
+            File[] files = getCacheDir().listFiles();
+            if (files == null) return;
+            long cutoff = System.currentTimeMillis() - 15 * 60 * 1000L;
+            for (File f : files) {
+                if (f.getName().startsWith("bn_dl_") && f.lastModified() < cutoff) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
         }
     }
 }
