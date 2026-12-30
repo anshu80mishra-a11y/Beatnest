@@ -10,7 +10,7 @@
     <RootNamespace>Beatnest.Desktop</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>8.0.0</Version>
+    <Version>8.1.0</Version>
     <Product>BEATNEST — ColorOS Glass Edition</Product>
     <Authors>Himanshu Mishra</Authors>
     <Description>BEATNEST Music Streamer &amp; Offline Player for Windows</Description>

@@ -337,6 +337,12 @@ public sealed class MainForm : Form
             resp.EnsureSuccessStatusCode();
 
             string rawCt = resp.Content.Headers.ContentType?.MediaType ?? "";
+            if (rawCt.Contains("html", StringComparison.OrdinalIgnoreCase)
+                || rawCt.Contains("json", StringComparison.OrdinalIgnoreCase)
+                || rawCt.Contains("text/plain", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException("Non-audio response: " + rawCt);
+            }
             string mime = NormalizeAudioMime(rawCt, url);
             long total = resp.Content.Headers.ContentLength ?? 0;
 
@@ -349,16 +355,24 @@ public sealed class MainForm : Form
 
             while ((read = await rs.ReadAsync(buf, 0, buf.Length)) > 0)
             {
-                got += read;
-                if (got > 35L * 1024L * 1024L)
+                if (got == 0 && read >= 5)
                 {
-                    throw new IOException("Audio exceeds 35 MB limit");
+                    string head = System.Text.Encoding.ASCII.GetString(buf, 0, Math.Min(32, read)).TrimStart();
+                    if (head.StartsWith("<", StringComparison.Ordinal) || head.StartsWith("{\"error", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new IOException("Invalid audio payload");
+                    }
+                }
+                got += read;
+                if (got > 45L * 1024L * 1024L)
+                {
+                    throw new IOException("Audio exceeds 45 MB limit");
                 }
                 ms.Write(buf, 0, read);
                 if (total > 0)
                 {
                     int pct = (int)Math.Min(98, (got * 100L) / total);
-                    if (pct - lastPct >= 8)
+                    if (pct - lastPct >= 4)
                     {
                         lastPct = pct;
                         DispatchJs($"window.__bnNativeDlProg&&window.__bnNativeDlProg({JsonSerializer.Serialize(reqId)},{pct});");
@@ -367,9 +381,9 @@ public sealed class MainForm : Form
             }
 
             byte[] bytes = ms.ToArray();
-            if (bytes.Length < 4096)
+            if (bytes.Length < 8192)
             {
-                throw new IOException("Empty audio response");
+                throw new IOException("Audio response too small");
             }
 
             _dlCache[safeId] = (bytes, mime);

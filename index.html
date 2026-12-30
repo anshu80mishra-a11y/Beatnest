@@ -709,8 +709,8 @@ let db=null;
 const openDB=()=>new Promise(res=>{try{const r=indexedDB.open("beatnest",1);r.onupgradeneeded=()=>r.result.createObjectStore("tracks",{keyPath:"id"});r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const tx=(mode,fn)=>new Promise(res=>{if(!db)return res(null);try{const t=db.transaction("tracks",mode),q=fn(t.objectStore("tracks"));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>res(null);t.onabort=()=>res(null)}catch(e){res(null)}});
 
-/* ---------- Full Ad-Free Audio Streaming & Download Engine (Audius + HearThis.at Full MP3s Only) ---------- */
-async function fetchJSON(url,ms=6500){
+/* ---------- Full Ad-Free Audio Streaming & Download Engine (Audius + HearThis.at + Internet Archive Full MP3s) ---------- */
+async function fetchJSON(url,ms=8500){
   const ctrl=new AbortController();
   const id=setTimeout(()=>ctrl.abort(),ms);
   try{
@@ -720,20 +720,21 @@ async function fetchJSON(url,ms=6500){
   }finally{clearTimeout(id)}
 }
 
-const AUDIUS_BASES=["https://api.audius.co","https://discoveryprovider.audius.co"];
+const AUDIUS_BASES=["https://api.audius.co"];
 const STOP_WORDS=new Set(["official","video","audio","lyrics","lyrical","full","song","music","hd","4k","feat","ft","from","the","and","by","with","version","remix","cover","lofi","status"]);
 const NOISE_RE=/\((?:[^)]*)\)|\[(?:[^\]]*)\]|\b(?:official|video|audio|lyrics?|lyrical|full\s*song|music\s*video|hd|4k|uhd|teaser|trailer|t-?series|sony\s*music(?:\s*india)?|zee\s*music(?:\s*company)?|yrf|tips\s*official|saregama|speed\s*records|vevo|7clouds)\b/gi;
 const IS_ALT_RE=/\b(cover|remix|slowed|reverb|bootleg|lofi|instrumental|karaoke|fingerstyle|8d|mashup)\b/i;
+const NON_MUSIC_RE=/\b(quran|surah|recitation|podcast|lecture|audiobook|chapter|azkar|sermon|interview|news)\b/i;
 
 function cleanTitleOnly(s){
   let x=dec(String(s||"")).split("|")[0];
   x=x.replace(NOISE_RE," ").replace(/\s*-\s*(from\b|full\b|official\b|lyrical\b|t-?series\b|sony\b|zee\b).*$/i,"");
-  x=x.replace(/[^\p{L}\p{N}\s'.-]/gu," ").replace(/\s+/g," ").trim();
+  x=x.replace(/[^\p{L}\p{N}\s'._-]/gu," ").replace(/\s+/g," ").trim();
   return x.replace(/^[-–—\s]+|[-–—\s]+$/g,"").trim();
 }
 function cleanArtistOnly(s){
   let x=dec(String(s||"")).replace(NOISE_RE," ").replace(/[^\p{L}\p{N}\s,&'-]/gu," ").replace(/\s+/g," ").trim();
-  if(/^(t-?series|sony music|zee music|yrf|tips|speed records|saregama|youtube|artist)$/i.test(x))return "";
+  if(/^(t-?series|sony music|zee music|yrf|tips|speed records|saregama|youtube|artist|unknown)$/i.test(x))return "";
   return x;
 }
 function cleanMusicQuery(t){
@@ -742,7 +743,7 @@ function cleanMusicQuery(t){
   return (ct+(ca?" "+ca:"")).trim()||(t&&t.title)||"";
 }
 function titleWordScore(expected,candidate){
-  const words=s=>cleanTitleOnly(s).toLowerCase().replace(/\./g,"").replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(w=>w.length>=2&&!STOP_WORDS.has(w));
+  const words=s=>cleanTitleOnly(s).toLowerCase().replace(/\./g,"").replace(/[-_/]+/g," ").replace(/[^\p{L}\p{N}\s]/gu," ").split(/\s+/).filter(w=>w.length>=2&&!STOP_WORDS.has(w));
   const ew=words(expected),cw=new Set(words(candidate));
   if(!ew.length||!cw.size)return 0;
   let hits=0;
@@ -756,57 +757,47 @@ function normalizeMime(rawType,url){
   if(s.includes("webm"))return "audio/webm";
   return "audio/mp4";
 }
-function mirrorAudiusUrl(u){
-  if(!u||typeof u!=="string")return null;
-  if(u.startsWith("https://api.audius.co/"))return u.replace("https://api.audius.co/","https://discoveryprovider.audius.co/");
-  if(u.startsWith("https://discoveryprovider.audius.co/"))return u.replace("https://discoveryprovider.audius.co/","https://api.audius.co/");
-  return null;
-}
 
 const _auCache={};
-async function searchAudius(q,limit=12){
-  const cleanQ=String(q||"").replace(/\./g," ").replace(/\s+/g," ").trim();
+async function searchAudius(q,limit=14){
+  const cleanQ=String(q||"").replace(/[._-]+/g," ").replace(/\s+/g," ").trim();
   if(!cleanQ)return[];
   const ck=cleanQ.toLowerCase()+":"+limit;
   if(_auCache[ck])return _auCache[ck];
 
-  const queryBase=base=>fetchJSON(`${base}/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=BEATNEST&limit=${limit}`,6500).then(j=>{
-    const raw=(j&&Array.isArray(j.data)?j.data:[]).filter(x=>x&&x.id&&x.is_streamable!==false);
-    const mapped=raw.filter(x=>{const d=Number(x.duration)||0;return d>=60&&d<=900}).map(x=>{
-      const dur=Number(x.duration)||0;
-      const art=(x.artwork&&(x.artwork["480x480"]||x.artwork["150x150"]||x.artwork["1000x1000"]))||"";
-      return{
-        id:"au-"+x.id,
-        title:dec(x.title||"Untitled"),
-        artist:dec((x.user&&x.user.name)||"Artist"),
-        img:art,
-        audio:`${base}/v1/tracks/${encodeURIComponent(x.id)}/stream?app_name=BEATNEST`,
-        dur,
-        isFull:true,
-        apiSrc:`Full MP3 · ${fmt(dur)}`
-      };
-    });
-    if(!mapped.length)throw new Error("Empty Audius");
-    mapped.sort((a,b)=>(IS_ALT_RE.test(a.title)?1:0)-(IS_ALT_RE.test(b.title)?1:0)||b.dur-a.dur);
-    return mapped;
-  });
-
-  try{
-    const list=await new Promise((resolve)=>{
-      let left=AUDIUS_BASES.length,done=false;
-      AUDIUS_BASES.forEach(base=>{
-        queryBase(base).then(res=>{if(!done){done=true;resolve(res)}}).catch(()=>{if(--left===0&&!done)resolve([])});
+  for(const base of AUDIUS_BASES){
+    try{
+      const j=await fetchJSON(`${base}/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=BEATNEST&limit=${limit}`,9000);
+      const raw=(j&&Array.isArray(j.data)?j.data:[]).filter(x=>x&&x.id&&x.is_streamable!==false);
+      const mapped=raw.filter(x=>{const d=Number(x.duration)||0;return d>=60&&d<=900&&!NON_MUSIC_RE.test(x.title||"")}).map(x=>{
+        const dur=Number(x.duration)||0;
+        const art=(x.artwork&&(x.artwork["480x480"]||x.artwork["150x150"]||x.artwork["1000x1000"]))||"";
+        return{
+          id:"au-"+x.id,
+          title:dec(x.title||"Untitled"),
+          artist:dec((x.user&&x.user.name)||"Artist"),
+          img:art,
+          audio:`${base}/v1/tracks/${encodeURIComponent(x.id)}/stream?app_name=BEATNEST`,
+          dur,
+          isFull:true,
+          src:"au",
+          apiSrc:`Full MP3 · ${fmt(dur)}`
+        };
       });
-    });
-    if(list.length)_auCache[ck]=list;
-    return list;
-  }catch(e){return[]}
+      if(mapped.length){
+        mapped.sort((a,b)=>(IS_ALT_RE.test(a.title)?1:0)-(IS_ALT_RE.test(b.title)?1:0)||b.dur-a.dur);
+        _auCache[ck]=mapped;
+        return mapped;
+      }
+    }catch(e){}
+  }
+  return[];
 }
 
 const _htCache={};
 let _htBlockedUntil=0,_htLastCall=0;
 async function searchHearThis(q,limit=12){
-  const cleanQ=String(q||"").replace(/\./g," ").replace(/\s+/g," ").trim();
+  const cleanQ=String(q||"").replace(/[._-]+/g," ").replace(/\s+/g," ").trim();
   if(!cleanQ)return[];
   const ck=cleanQ.toLowerCase()+":"+limit;
   if(_htCache[ck])return _htCache[ck];
@@ -821,11 +812,10 @@ async function searchHearThis(q,limit=12){
       if(d&&/limit/i.test(String(d.message||"")))_htBlockedUntil=Date.now()+12000;
       return[];
     }
-    const NON_MUSIC=/\b(quran|surah|recitation|podcast|lecture|audiobook|chapter|azkar)\b/i;
     const mapped=d.filter(x=>{
       const dur=Number(x&&x.duration)||0;
       const ttl=String((x&&x.title)||"");
-      return x&&x.id&&x.stream_url&&dur>=60&&dur<=720&&!NON_MUSIC.test(ttl);
+      return x&&x.id&&x.stream_url&&dur>=60&&dur<=720&&!NON_MUSIC_RE.test(ttl);
     }).map(x=>{
       const dur=Number(x.duration)||0;
       return{
@@ -837,6 +827,7 @@ async function searchHearThis(q,limit=12){
         dlUrl:x.download_url||x.stream_url,
         dur,
         isFull:true,
+        src:"ht",
         apiSrc:`Full MP3 · ${fmt(dur)}`
       };
     });
@@ -846,16 +837,94 @@ async function searchHearThis(q,limit=12){
   }catch(e){return[]}
 }
 
+const _arCache={};
+function shortHash(s){
+  let h=2166136261;
+  for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}
+  return (h>>>0).toString(36);
+}
+async function searchArchive(q,limit=8){
+  const cleanQ=String(q||"").replace(/[._-]+/g," ").replace(/\s+/g," ").trim();
+  if(!cleanQ)return[];
+  const ck=cleanQ.toLowerCase()+":"+limit;
+  if(_arCache[ck])return _arCache[ck];
+  try{
+    const aq=`(${cleanQ}) AND mediatype:audio`;
+    const u=`https://archive.org/advancedsearch.php?q=${encodeURIComponent(aq)}&fl[]=identifier,title,creator&rows=6&output=json`;
+    const j=await fetchJSON(u,6500);
+    const docs=(j&&j.response&&Array.isArray(j.response.docs)?j.response.docs:[])
+      .filter(d=>d&&d.identifier&&!NON_MUSIC_RE.test(String(d.title||"")));
+    if(!docs.length)return[];
+    docs.sort((a,b)=>titleWordScore(cleanQ,b.title||"")-titleWordScore(cleanQ,a.title||""));
+    const metas=await Promise.allSettled(docs.slice(0,4).map(d=>
+      fetchJSON(`https://archive.org/metadata/${encodeURIComponent(d.identifier)}/files`,6000)
+        .then(m=>({doc:d,files:Array.isArray(m&&m.result)?m.result:[]}))
+    ));
+    const out=[];
+    for(const res of metas){
+      if(res.status!=="fulfilled")continue;
+      const {doc,files}=res.value;
+      const docTitle=cleanTitleOnly(String(doc.title||""));
+      const artist=cleanArtistOnly(String(Array.isArray(doc.creator)?doc.creator[0]:(doc.creator||"")))||"Archive Audio";
+      const candidates=files.filter(f=>{
+        const name=String(f&&f.name||"");
+        if(!/\.(mp3|m4a)$/i.test(name))return false;
+        const dur=parseFloat(f.length||"0")||0;
+        const size=Number(f.size||0)||0;
+        return dur>=60&&dur<=720&&size>=500000&&size<=35000000&&!NON_MUSIC_RE.test(name);
+      });
+      for(const f of candidates){
+        const rawName=String(f.name);
+        const fTitle=cleanTitleOnly(rawName.replace(/\.[^.]+$/,"").replace(/[_]+/g," ").replace(/^\[.*?\]\s*-?\s*/,""));
+        const combined=fTitle+" "+docTitle;
+        const score=Math.max(titleWordScore(cleanQ,fTitle),titleWordScore(cleanQ,combined));
+        if(score<0.5)continue;
+        const dur=Math.round(parseFloat(f.length||"0")||0);
+        const dl=`https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(rawName)}`;
+        out.push({
+          id:"ar-"+shortHash(doc.identifier+"/"+rawName),
+          title:fTitle||docTitle||rawName,
+          artist,
+          img:`https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
+          audio:dl,
+          dur,
+          score,
+          isFull:true,
+          src:"ar",
+          apiSrc:`Full MP3 · ${fmt(dur)}`
+        });
+        if(out.length>=limit)break;
+      }
+      if(out.length>=limit)break;
+    }
+    out.sort((a,b)=>(IS_ALT_RE.test(a.title)?1:0)-(IS_ALT_RE.test(b.title)?1:0)||b.score-a.score||b.dur-a.dur);
+    if(out.length)_arCache[ck]=out;
+    return out;
+  }catch(e){return[]}
+}
+
 async function searchDirectAudio(q){
-  const [au,ht]=await Promise.all([searchAudius(q,12),searchHearThis(q,12)]);
-  const origAu=au.filter(x=>!IS_ALT_RE.test(x.title));
-  const altAu=au.filter(x=>IS_ALT_RE.test(x.title));
-  const origHt=ht.filter(x=>!IS_ALT_RE.test(x.title));
-  const altHt=ht.filter(x=>IS_ALT_RE.test(x.title));
-  const merged=origAu.concat(origHt,altAu,altHt);
+  const cleanQ=cleanTitleOnly(q)||String(q||"").trim();
+  const [au,ht,ar]=await Promise.all([searchAudius(cleanQ,14),searchHearThis(cleanQ,12),searchArchive(cleanQ,8)]);
+  let allRes=[...au,...ar,...ht];
+  const coreWords=cleanQ.replace(/[-_/]+/g," ").split(/\s+/).filter(w=>w.length>=2&&!STOP_WORDS.has(w.toLowerCase()));
+  const strongHits=allRes.filter(x=>titleWordScore(cleanQ,x.title)>=0.5);
+  if(strongHits.length<3&&coreWords.length>=3){
+    const coreQ=coreWords.slice(0,2).join(" ");
+    const [au2,ar2]=await Promise.all([searchAudius(coreQ,10),searchArchive(coreQ,6)]);
+    allRes=allRes.concat(au2,ar2);
+  }
+  allRes.sort((a,b)=>{
+    const sa=titleWordScore(cleanQ,a.title),sb=titleWordScore(cleanQ,b.title);
+    const aGood=sa>=0.5&&!IS_ALT_RE.test(a.title)?1:0;
+    const bGood=sb>=0.5&&!IS_ALT_RE.test(b.title)?1:0;
+    if(bGood!==aGood)return bGood-aGood;
+    if(Math.abs(sb-sa)>=0.25)return sb-sa;
+    return (IS_ALT_RE.test(a.title)?1:0)-(IS_ALT_RE.test(b.title)?1:0)||b.dur-a.dur;
+  });
   const seen=new Set();
-  return merged.filter(x=>{
-    const key=(cleanTitleOnly(x.title)+"::"+x.dur).toLowerCase();
+  return allRes.filter(x=>{
+    const key=(cleanTitleOnly(x.title).toLowerCase()+"::"+Math.round((x.dur||0)/5));
     if(seen.has(key))return false;
     seen.add(key);
     return true;
@@ -873,14 +942,10 @@ async function resolveDownloadCandidates(t,forceSearch=false){
   if(!forceSearch){
     if(t.audio&&t.isFull!==false&&!/itunes\.apple\.com/i.test(t.audio)){
       push(t.audio,true,t.apiSrc||"Full MP3",t.img);
-      const mir=mirrorAudiusUrl(t.audio);
-      if(mir)push(mir,true,t.apiSrc||"Full MP3",t.img);
     }
     if(t.dlUrl)push(t.dlUrl,true,t.apiSrc||"Full MP3",t.img);
     if(streamCache[t.id]&&streamCache[t.id].isFull){
       push(streamCache[t.id].url,true,streamCache[t.id].label,t.img);
-      const mir=mirrorAudiusUrl(streamCache[t.id].url);
-      if(mir)push(mir,true,streamCache[t.id].label,t.img);
     }
   }
 
@@ -888,33 +953,28 @@ async function resolveDownloadCandidates(t,forceSearch=false){
   const ct=cleanTitleOnly(t.title||t.query||"");
   const ca=cleanArtistOnly(t&&t.artist?t.artist:"");
   const queries=[qFull,ct].filter((x,i,a)=>x&&a.indexOf(x)===i);
-  const ctNormWords=ct.toLowerCase().replace(/\./g,"").replace(/[^\p{L}\p{N}\s]/gu," ").trim().split(/\s+/).filter(Boolean);
+  const ctNormWords=ct.toLowerCase().replace(/\./g,"").replace(/[-_/]+/g," ").replace(/[^\p{L}\p{N}\s]/gu," ").trim().split(/\s+/).filter(Boolean);
   const shortSingle=ctNormWords.length===1&&ctNormWords[0].length<7;
   const artistOk=x=>!shortSingle||!ca||titleWordScore(ca,x.title+" "+x.artist)>0;
+  const pickMatches=(list,minScore)=>{
+    const exact=list.filter(x=>x.isFull&&!IS_ALT_RE.test(x.title)&&artistOk(x)&&titleWordScore(ct||qFull,x.title)>=minScore);
+    const alt=list.filter(x=>x.isFull&&artistOk(x)&&titleWordScore(ct||qFull,x.title)>=minScore);
+    return exact.concat(alt);
+  };
 
   if(!cands.length||forceSearch){
     for(const q of queries){
-      const au=await searchAudius(q,6);
-      const match=au.find(x=>x.isFull&&!IS_ALT_RE.test(x.title)&&artistOk(x)&&titleWordScore(ct||q,x.title)>=0.6)
-        ||au.find(x=>x.isFull&&artistOk(x)&&titleWordScore(ct||q,x.title)>=0.6);
-      if(match){
-        push(match.audio,true,match.apiSrc,match.img);
-        const mir=mirrorAudiusUrl(match.audio);
-        if(mir)push(mir,true,match.apiSrc,match.img);
-        break;
-      }
-    }
-  }
-  if(!cands.length||forceSearch){
-    for(const q of queries){
-      const ht=await searchHearThis(q,8);
-      const match=ht.find(x=>x.isFull&&!IS_ALT_RE.test(x.title)&&artistOk(x)&&titleWordScore(ct||q,x.title)>=0.5)
-        ||ht.find(x=>x.isFull&&artistOk(x)&&titleWordScore(ct||q,x.title)>=0.5);
-      if(match){
-        if(match.dlUrl)push(match.dlUrl,true,match.apiSrc,match.img);
-        push(match.audio,true,match.apiSrc,match.img);
-        break;
-      }
+      const [au,ar,ht]=await Promise.all([searchAudius(q,6),searchArchive(q,6),searchHearThis(q,8)]);
+      const hits=[
+        ...pickMatches(au,0.6),
+        ...pickMatches(ar,0.55),
+        ...pickMatches(ht,0.5)
+      ];
+      hits.forEach(m=>{
+        if(m.dlUrl)push(m.dlUrl,true,m.apiSrc,m.img);
+        push(m.audio,true,m.apiSrc,m.img);
+      });
+      if(hits.length>=2)break;
     }
   }
   return cands;
@@ -1099,7 +1159,7 @@ async function playTrack(id,ctx,forceVideo=false,forceAudio=false){
         saveOnline(t.id);
         syncYT();
         A.src=stream;A.playbackRate=speed;
-        audioBootTimer=setTimeout(()=>recoverAudioPlayback(t),6500);
+        audioBootTimer=setTimeout(()=>recoverAudioPlayback(t),5000);
         await A.play();
         if(_playSeq!==reqSeq)return;
         clearAudioWatchdog();
@@ -1147,6 +1207,15 @@ async function playTrack(id,ctx,forceVideo=false,forceAudio=false){
   played++;store.set("played",played);
   track("play_track",{source:useOfflineBlob?(offHit.offline?"offline_download":"local"):playingYT?"youtube":"adfree_full_mp3"});
   meta();render();
+  setTimeout(()=>{preloadNextInQueue(id)},1500);
+}
+function preloadNextInQueue(activeId){
+  if(!cur||cur.id!==activeId||!navigator.onLine||queue.length<2)return;
+  const i=queue.indexOf(activeId);
+  if(i<0)return;
+  const nid=queue[(i+1)%queue.length];
+  const nxt=byId(nid);
+  if(nxt&&!nxt.audio&&!nxt.blob&&!findOffline(nxt))resolveDirectStream(nxt).catch(()=>{});
 }
 
 /* FIX: Preserve playingYT mode across Next / Prev / Auto-advance */
@@ -1214,20 +1283,21 @@ let _nativeDlSeq=0;
 window.__bnNativeDlProg=(reqId,pct)=>{
   const p=_nativeDlPending[reqId];
   if(!p)return;
+  if(p.touch)p.touch();
   const val=Math.max(5,Math.min(96,Number(pct)||10));
   if(p.key){dlProg[p.key]=val;updateDlUI(p.key,val)}
 };
 window.__bnNativeDlDone=(reqId,localUrl,mime)=>{
   const p=_nativeDlPending[reqId];
   if(!p)return;
-  clearTimeout(p.timer);
+  p.cleanup();
   delete _nativeDlPending[reqId];
   p.resolve({localUrl,mime:normalizeMime(mime,p.url)});
 };
 window.__bnNativeDlErr=(reqId,errMsg)=>{
   const p=_nativeDlPending[reqId];
   if(!p)return;
-  clearTimeout(p.timer);
+  p.cleanup();
   delete _nativeDlPending[reqId];
   p.reject(new Error(errMsg||"Native download failed"));
 };
@@ -1237,7 +1307,7 @@ function hasNativeDl(){
   return hasAnd||hasWin;
 }
 async function validateAudioBlob(blob,rawType,url){
-  if(!blob||blob.size<4096)throw new Error("Audio payload too small");
+  if(!blob||blob.size<8192)throw new Error("Audio payload too small");
   const head=await blob.slice(0,64).text().catch(()=>"");
   if(/^\s*(?:<!doctype|<html|\{"(?:error|message|status)")/i.test(head))throw new Error("Non-audio payload received");
   const safeType=normalizeMime(rawType||blob.type,url);
@@ -1249,16 +1319,28 @@ function nativeDownloadBlob(url,key){
     const hasWin=!!(window.chrome&&window.chrome.webview&&typeof window.chrome.webview.postMessage==="function");
     if(!hasAnd&&!hasWin)return reject(new Error("No native bridge"));
     const reqId="dl_"+(++_nativeDlSeq)+"_"+Date.now();
-    const timer=setTimeout(()=>{
+    let idleTimer=null;
+    const hardTimer=setTimeout(()=>{
+      cleanup();
       delete _nativeDlPending[reqId];
-      reject(new Error("Native download timeout"));
-    },45000);
-    _nativeDlPending[reqId]={key,url,timer,resolve,reject};
+      reject(new Error("Native download max timeout"));
+    },180000);
+    const cleanup=()=>{clearTimeout(idleTimer);clearTimeout(hardTimer)};
+    const touch=()=>{
+      clearTimeout(idleTimer);
+      idleTimer=setTimeout(()=>{
+        cleanup();
+        delete _nativeDlPending[reqId];
+        reject(new Error("Native download stalled"));
+      },35000);
+    };
+    touch();
+    _nativeDlPending[reqId]={key,url,touch,cleanup,resolve,reject};
     try{
       if(hasAnd)window.BeatnestAndroid.downloadAudio(reqId,url);
       else window.chrome.webview.postMessage(JSON.stringify({cmd:"downloadAudio",reqId,url}));
     }catch(e){
-      clearTimeout(timer);
+      cleanup();
       delete _nativeDlPending[reqId];
       reject(e);
     }
@@ -1274,7 +1356,7 @@ function nativeDownloadBlob(url,key){
 
 async function fetchAudioBlobWithProgress(url,key){
   const ctrl=new AbortController();
-  const hdrTimer=setTimeout(()=>ctrl.abort(),12000);
+  const hdrTimer=setTimeout(()=>ctrl.abort(),14000);
   let r;
   try{
     r=await fetch(url,{signal:ctrl.signal});
@@ -1294,7 +1376,7 @@ async function fetchAudioBlobWithProgress(url,key){
       if(done)break;
       chunks.push(value);
       got+=value.byteLength;
-      const pct=total>0?Math.min(99,Math.round(got/total*100)):(fake=Math.min(92,fake+8));
+      const pct=total>0?Math.min(99,Math.round(got/total*100)):(fake=Math.min(92,fake+6));
       if(key){dlProg[key]=pct;updateDlUI(key,pct)}
     }
     const clean=await validateAudioBlob(new Blob(chunks,{type:safeType}),safeType,url);
@@ -1324,7 +1406,7 @@ async function saveOffline(id,silent=false){
   if(existing&&existingIsFull){
     if(!silent){
       if(existing.offline){
-        sheet(`<h3>Downloaded Offline</h3><p>${esc(t.title)} (${fmtMB(existing.size||(existing.blob&&existing.blob.size))} · Full Song) aapke app me bina internet sunne ke liye saved hai.</p><div class="btns"><button class="btn ghost" data-act="close">Keep</button><button class="btn danger" data-act="rmdl" data-id="${existing.id}">Remove Download</button></div>`);
+        sheet(`<h3>Downloaded Offline</h3><p>${esc(t.title)} (${fmtMB(existing.size||(existing.blob&&existing.blob.size))} · Full Song) aapke app me bina internet sunne ke liye saved hai.</p><div class="btns"><button class="btn primary" data-act="export" data-id="${t.id}">💾 Save MP3 File</button><button class="btn ghost" data-act="close">Keep</button><button class="btn danger" data-act="rmdl" data-id="${existing.id}">Remove</button></div>`);
       }else{
         toast("Ye song pehle se aapke phone me saved hai!");
       }
@@ -1389,6 +1471,49 @@ async function saveOffline(id,silent=false){
   }
 }
 
+async function exportToDevice(id){
+  const t=byId(id);
+  if(!t){toast("Song nahi mila.");return}
+  closeSheet();
+  let off=findOffline(t);
+  if(!off){
+    const ok=await saveOffline(t.id,false);
+    if(!ok)return;
+    off=findOffline(t);
+  }
+  if(!off||!off.blob){toast("Audio file tayyar nahi hui.");return}
+  const safeName=(t.title||"Beatnest Song").replace(/[\\/:*?"<>|]+/g,"_").trim().slice(0,60)||"Beatnest_Song";
+  const mime=normalizeMime(off.blob.type,"");
+  const ext=mime.includes("mp4")?".m4a":mime.includes("ogg")?".ogg":".mp3";
+  const fileName=safeName+ext;
+  if(window.BeatnestAndroid&&typeof window.BeatnestAndroid.beginExport==="function"){
+    try{
+      toast("Saving to Music/Beatnest...");
+      const expId="ex_"+Date.now().toString(36);
+      if(!window.BeatnestAndroid.beginExport(expId))throw new Error("beginExport failed");
+      const CHUNK=196608;
+      for(let pos=0;pos<off.blob.size;pos+=CHUNK){
+        const slice=await off.blob.slice(pos,pos+CHUNK).arrayBuffer();
+        const bytes=new Uint8Array(slice);
+        let bin="";
+        for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+        if(!window.BeatnestAndroid.appendExportChunk(expId,btoa(bin)))throw new Error("chunk write failed");
+      }
+      const savedPath=window.BeatnestAndroid.finishExport(expId,fileName,mime);
+      if(savedPath){toast("✓ Phone me save ho gaya: "+savedPath);return}
+      throw new Error("Storage write failed");
+    }catch(e){
+      toast("Phone export error: "+(e.message||e));
+      return;
+    }
+  }
+  const objUrl=URL.createObjectURL(off.blob);
+  const a=document.createElement("a");
+  a.href=objUrl;a.download=fileName;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(objUrl),4000);
+  toast("✓ Saving MP3: "+fileName);
+}
+
 async function removeOffline(id){
   const t=userTracks.find(x=>x.id===id||x.origId===id);
   if(!t){closeSheet();return}
@@ -1415,17 +1540,26 @@ async function clearAllDownloads(){
 
 async function downloadBatch(ids){
   if(batchBusy){toast("Batch download pehle se chal raha hai...");return}
-  const targets=ids.map(byId).filter(t=>t&&!findOffline(t));
+  const targets=ids.map(byId).filter(t=>{
+    if(!t)return false;
+    const ex=findOffline(t);
+    return !(ex&&(!ex.offline||ex.isFull||(ex.size&&ex.size>1600000)));
+  });
   if(!targets.length){toast("Saare songs pehle se offline downloaded hain!");return}
   batchBusy=true;
-  toast(`Downloading ${targets.length} songs offline...`);
+  toast(`Downloading ${targets.length} Full MP3 songs...`);
   let ok=0;
   for(const t of targets){
-    const res=await saveOffline(t.id,true);
+    let res=await saveOffline(t.id,true);
+    if(!res){
+      await new Promise(r=>setTimeout(r,350));
+      res=await saveOffline(t.id,true);
+    }
     if(res)ok++;
+    await new Promise(r=>setTimeout(r,200));
   }
   batchBusy=false;
-  toast(ok?`✓ ${ok} songs offline save ho gaye!`:`Download fail hua — internet check karein.`);
+  toast(ok?`✓ ${ok}/${targets.length} Full MP3 songs offline save ho gaye!`:`Download fail hua — internet check karein.`);
   render();
 }
 
@@ -1789,7 +1923,7 @@ const disc=t=>`<div class="disc" aria-hidden="true"><div class="lbl" style="${t?
 
 function renderHome(){
   const rec=recents.filter(byId);
-  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v8.0 FREE</span></div>`;
+  let h=`<div class="brand"><div class="brand-l"><div class="mark">${ic("play")}</div><h1>BEATNEST</h1></div><span class="ver-pill">GLASS v8.1 FREE</span></div>`;
   if(!navigator.onLine)h+=`<div class="off-banner">● Offline Mode — Apne Downloads bina internet suno</div>`;
   if(cur){
     h+=`<div class="hero">${disc(cur)}<h2>${esc(cur.title)}</h2><p>${esc(cur.artist)}</p><div class="btns"><button class="btn primary" data-act="npopen">Open player</button><button class="btn ghost" data-act="toggle">${isPaused()?"Resume":"Pause"}</button></div></div>`;
@@ -1877,7 +2011,7 @@ function renderMe(){
     <div class="panelrow"><span>Play history</span><button class="btn ghost" data-act="clearhist">Clear</button></div>
     <div class="panelrow"><span>Reset app<br><small>Clears saved songs &amp; settings</small></span><button class="btn ghost" data-act="reset">Reset</button></div>
   </div>
-  <p style="margin-top:20px;text-align:center"><small>BEATNEST v8.0 ColorOS Glass · Audius + HearThis.at Full MP3 + YouTube Video · Android &amp; Windows · Developed by Himanshu Mishra</small></p>`;
+  <p style="margin-top:20px;text-align:center"><small>BEATNEST v8.1 ColorOS Glass · Audius + HearThis.at + Archive.org Full MP3 + YouTube Video · Android &amp; Windows · Developed by Himanshu Mishra</small></p>`;
   $("#v-me").innerHTML=h;
 }
 function renderMini(){
@@ -2005,6 +2139,7 @@ document.addEventListener("click",e=>{
     case"lyrics":openLyrics();break;
     case"share":shareSong();break;
     case"dl":closeSheet();saveOffline(id||(cur&&cur.id));break;
+    case"export":closeSheet();exportToDevice(id||(cur&&cur.id));break;
     case"rmdl":removeOffline(id);break;
     case"opendls":tab="lib";libSeg="dl";openList=null;render();$("#main").scrollTop=0;break;
     case"cleardls":sheet(`<h3>Clear all downloads?</h3><p>Isse app me saved saare ${offlineList().length} offline songs (${fmtMB(totalOfflineBytes())}) delete ho jayenge.</p><div class="btns"><button class="btn ghost" data-act="close">Cancel</button><button class="btn danger" data-act="cleardlsgo">Clear all</button></div>`);break;
@@ -2026,6 +2161,7 @@ document.addEventListener("click",e=>{
       sheet(`<h3>${esc(t.title)}</h3><p>${esc(t.artist)}</p>
       <button class="lrow" data-act="addpl" data-id="${id}">Add to playlist</button>
       ${isDownloaded(t)?`<button class="lrow" data-act="rmdl" data-id="${findOffline(t).id}" style="color:#E03E36">Remove from Downloads</button>`:`<button class="lrow" data-act="dl" data-id="${id}" style="color:#1DB954">⬇️ Download Offline</button>`}
+      <button class="lrow" data-act="export" data-id="${id}">💾 Save MP3 File (Phone/PC)</button>
       <button class="lrow" data-act="playnext" data-id="${id}">Play next</button>
       ${t.blob?`<button class="lrow" data-act="rm" data-id="${id}" style="color:#E03E36">Remove from this phone</button>`:""}`);break}
     case"addpl":sheet(`<h3>Add to playlist</h3>${lists.map(l=>`<button class="lrow" data-act="addto" data-id="${l.id}" data-song="${id}">${esc(l.name)}</button>`).join("")}<button class="lrow" data-act="newpl" data-id="${id}">${ic("plus")} New playlist</button>`);break;
