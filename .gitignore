@@ -6,6 +6,13 @@ android/local.properties
 android/.idea/
 *.iml
 
+# Windows / .NET build outputs
+windows/**/bin/
+windows/**/obj/
+windows-dist/
+*.exe
+*.zip
+
 # Auto-synced web asset (copied from root index.html during build)
 android/app/src/main/assets/index.html
 

@@ -1,4 +1,4 @@
-name: Build & Release Beatnest APK
+name: Build & Release Beatnest (Android + Windows)
 
 on:
   push:
@@ -12,7 +12,8 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  android:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -50,15 +51,56 @@ jobs:
           path: Beatnest.apk
           if-no-files-found: error
 
-      - name: Publish APK to GitHub Release
+  windows:
+    name: Build Windows Desktop App
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish Standalone Beatnest-Windows.exe
+        run: |
+          dotnet publish windows/Beatnest.Desktop/Beatnest.csproj -c Release -r win-x64 -o windows-dist
+          Copy-Item windows-dist/Beatnest.exe Beatnest-Windows.exe
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Beatnest-Windows
+          path: Beatnest-Windows.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Beatnest-APK
+
+      - name: Download Windows EXE Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Beatnest-Windows
+
+      - name: Publish to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          NOTES="Latest **BEATNEST — ColorOS Glass Edition** Android APK (build #${{ github.run_number }}, commit \`${SHORT_SHA}\`)."$'\n\n'"Tap **Beatnest.apk** below to download and install directly on Android."
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest Beatnest.apk --clobber
-            gh release edit latest --latest --title "BEATNEST Android APK" --notes "$NOTES"
+          NOTES="Latest **BEATNEST v7.8 — ColorOS Glass Edition** (build #${{ github.run_number }}, commit \`${SHORT_SHA}\`)."$'\n\n'"- **Android:** Tap **Beatnest.apk** to install directly on your phone."$'\n'"- **Windows PC:** Download **Beatnest-Windows.exe** and double-click to run (Windows 10/11 64-bit)."
+          if gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload latest Beatnest.apk Beatnest-Windows.exe --clobber --repo "${{ github.repository }}"
+            gh release edit latest --latest --title "BEATNEST Android & Windows Release" --notes "$NOTES" --repo "${{ github.repository }}"
           else
-            gh release create latest Beatnest.apk --title "BEATNEST Android APK" --notes "$NOTES" --latest
+            gh release create latest Beatnest.apk Beatnest-Windows.exe --title "BEATNEST Android & Windows Release" --notes "$NOTES" --latest --repo "${{ github.repository }}"
           fi

@@ -1,27 +1,22 @@
 # BEATNEST — ColorOS Glass Edition
 
-Music streaming, offline downloads, YouTube video mode, and local MP3 player in a Liquid Glass UI.
+Music streaming, offline downloads, YouTube full-track video/audio mode, and local MP3 player in a Liquid Glass UI for **Android**, **Windows PC**, and **Web**.
 
-## Install Android APK from GitHub
+## Download & Install
 
-Tap below on your Android phone to download and install the latest APK directly from GitHub:
+- **Android Phone (`Beatnest.apk`):** https://github.com/anshu80mishra-a11y/Beatnest/releases/latest/download/Beatnest.apk
+- **Windows PC (`Beatnest-Windows.exe`):** https://github.com/anshu80mishra-a11y/Beatnest/releases/latest/download/Beatnest-Windows.exe
+- **Web App (GitHub Pages):** https://anshu80mishra-a11y.github.io/Beatnest/
+- **All Releases:** https://github.com/anshu80mishra-a11y/Beatnest/releases/latest
 
-- **[Download Beatnest.apk (Latest Release)](https://github.com/anshu80mishra-a11y/Beatnest/releases/latest/download/Beatnest.apk)**
-- **[All Releases](https://github.com/anshu80mishra-a11y/Beatnest/releases/latest)**
-- **[Open Beatnest Web App (GitHub Pages)](https://anshu80mishra-a11y.github.io/Beatnest/)**
+### Install on Windows PC
+1. Download **Beatnest-Windows.exe** above.
+2. Double-click **Beatnest-Windows.exe** to launch the standalone desktop app (supports Windows 10 / 11 64-bit, dark glass window chrome, system tray playback controls, and PC keyboard shortcuts: `Space` Play/Pause, `N`/`P` Next/Prev, `←`/`→` Seek, `/` or `Ctrl+K` Search).
 
-### How to Install on Android
-1. Tap **Download Beatnest.apk** above.
-2. Open the downloaded `Beatnest.apk` file.
-3. If prompted, allow **Install unknown apps** for your browser/file manager, then tap **Install**.
+### Install on Android
+1. Tap **Beatnest.apk** above and open the downloaded file.
+2. Allow **Install unknown apps** if prompted, then tap **Install**.
+3. Long-press your home screen → **Widgets → BEATNEST** for the 4 ColorOS Glass × Spotify Home Screen Widgets.
 
-## ColorOS Glass × Spotify Home Screen Widgets
-- **ColorOS Glass Pill (4×1):** Slim frosted Aquamorphic capsule with live progress bar and Prev / Play-Pause / Next controls.
-- **Spotify × ColorOS Card (4×2):** Full glassmorphic media card with blurred album glow, timeline, Favorite heart, Shuffle, and Search shortcut.
-- **ColorOS Square Tile (2×2):** Compact frosted square glass tile with blurred cover glow and dock controls.
-- **Spotify Quick Mix Hub (4×2):** Mini player header paired with 4 dynamic quick-play track tiles.
-
-Open **BEATNEST → Add to Home** (or **Profile → Home Screen Widgets**) to pin any widget directly, or long-press your Android home screen → **Widgets → BEATNEST**.
-
-## How Auto-Build Works
-Every update pushed to `main` (including changes to `index.html`) automatically triggers the GitHub Actions workflow in `.github/workflows/build-apk.yml`, rebuilds `Beatnest.apk` bundling the latest `index.html`, and updates the **Latest Release** download link above.
+## Auto-Build Workflow
+Every update pushed to `main` automatically runs `.github/workflows/build-apk.yml` to build and publish both `Beatnest.apk` and `Beatnest-Windows.exe` to the **Latest Release**.
