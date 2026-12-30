@@ -62,7 +62,24 @@ public class MainActivity extends AppCompatActivity {
     private static final ExecutorService DL_POOL = Executors.newFixedThreadPool(2);
     private static volatile WeakReference<MainActivity> activeInstance = new WeakReference<>(null);
 
-    private WebView webView;
+    private static class KeepAliveWebView extends WebView {
+        volatile boolean keepAlive = false;
+
+        KeepAliveWebView(android.content.Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            if (keepAlive && visibility != View.VISIBLE) {
+                super.onWindowVisibilityChanged(View.VISIBLE);
+            } else {
+                super.onWindowVisibilityChanged(visibility);
+            }
+        }
+    }
+
+    private KeepAliveWebView webView;
     private FrameLayout rootContainer;
     private FrameLayout fullscreenContainer;
     private View customView;
@@ -95,6 +112,8 @@ public class MainActivity extends AppCompatActivity {
                     + "    var sp=document.getElementById('splash-screen');"
                     + "    function clk(s){var el=document.querySelector(s);if(el){el.click();return true;}return false;}"
                     + "    if(cmd==='toggle'){if(!clk('#mini [data-act=\"toggle\"]')&&!clk('[data-act=\"toggle\"]'))clk('[data-act=\"play\"]');}"
+                    + "    else if(cmd==='play'){if(window.__bnMediaPlay)window.__bnMediaPlay();else if(!document.body.classList.contains('playing')){if(!clk('#mini [data-act=\"toggle\"]'))clk('[data-act=\"play\"]');}}"
+                    + "    else if(cmd==='pause'){if(window.__bnMediaPause)window.__bnMediaPause();else if(document.body.classList.contains('playing'))clk('#mini [data-act=\"toggle\"]');}"
                     + "    else if(cmd==='next'){if(!clk('#np [data-act=\"next\"]'))clk('[data-act=\"play\"]');}"
                     + "    else if(cmd==='prev'){if(!clk('#np [data-act=\"prev\"]'))clk('[data-act=\"play\"]');}"
                     + "    else if(cmd==='like'){if(!clk('#np [data-act=\"fav\"]')&&!clk('.row.on [data-act=\"fav\"]'))clk('[data-act=\"fav\"]');}"
@@ -109,7 +128,7 @@ public class MainActivity extends AppCompatActivity {
                     + "      if(a==='search'){clk('nav button[data-id=\"search\"]');setTimeout(function(){var q=document.getElementById('q');if(q)q.focus();},120);}"
                     + "      else if(a==='np'){clk('[data-act=\"npopen\"]');}"
                     + "    }"
-                    + "    setTimeout(syncPlay,80);"
+                    + "    setTimeout(function(){syncPlay(true);},80);"
                     + "  };"
                     + "}"
                     + "function parseMmSs(str){var m=/^(\\d+):(\\d+)$/.exec((str||'').trim());return m?((parseInt(m[1],10)*60+parseInt(m[2],10))*1000):0;}"
@@ -117,22 +136,7 @@ public class MainActivity extends AppCompatActivity {
                     + "var last='',lastTs=0;"
                     + "function syncPlay(force){"
                     + "  if(window.__bnFullWidgetSync)return;"
-                    + "  var p=document.body.classList.contains('playing');"
-                    + "  var tEl=document.querySelector('#mini .meta b');"
-                    + "  var aEl=document.querySelector('#mini .meta small');"
-                    + "  var covEl=document.querySelector('#mini .cov');"
-                    + "  var favEl=document.querySelector('#np [data-act=\"fav\"],.row.on [data-act=\"fav\"]');"
-                    + "  var shufEl=document.querySelector('#np [data-act=\"shuffle\"]');"
-                    + "  var tCur=document.getElementById('tcur'),tDur=document.getElementById('tdur');"
-                    + "  var title=tEl?tEl.textContent:'Kesariya';"
-                    + "  var artist=aEl?aEl.textContent:'Arijit Singh, Pritam';"
-                    + "  var artUrl=extractBg(covEl)||'https://i.ytimg.com/vi/BddP6PYo2gs/hqdefault.jpg';"
-                    + "  var liked=!!(favEl&&favEl.getAttribute('aria-pressed')==='true');"
-                    + "  var shuffle=!!(shufEl&&shufEl.getAttribute('aria-pressed')==='true');"
-                    + "  var posMs=parseMmSs(tCur?tCur.textContent:'');"
-                    + "  var durMs=parseMmSs(tDur?tDur.textContent:'')||(tEl?0:268000);"
-                    + "  var th=document.documentElement.getAttribute('data-theme')||'auto';"
-                    + "  var ac=document.documentElement.getAttribute('data-accent')||'blue';"
+                    + "  var st=typeof window.__bnGetNativeState==='function'?window.__bnGetNativeState():null;"
                     + "  var quick=[];"
                     + "  try{"
                     + "    var rows=document.querySelectorAll('#v-home .row .rowmain');"
@@ -142,18 +146,37 @@ public class MainActivity extends AppCompatActivity {
                     + "      if(id&&qt)quick.push({id:id,title:qt.textContent,artist:qa?qa.textContent:'BEATNEST',artUrl:extractBg(qc),ctx:rows[i].getAttribute('data-ctx')||'starter'});"
                     + "    }"
                     + "  }catch(e){}"
-                    + "  var k=(p?'1':'0')+'|'+title+'|'+artist+'|'+liked+'|'+shuffle+'|'+th+'|'+ac;"
+                    + "  var p,loading,hasTrack,title,artist,artUrl,liked,shuffle,posMs,durMs,th,ac;"
+                    + "  if(st){"
+                    + "    p=!!st.playing;loading=!!st.loading;hasTrack=!!st.hasTrack;"
+                    + "    title=st.title||'BEATNEST';artist=st.artist||'Ad-Free Audio';artUrl=st.artUrl||'';"
+                    + "    liked=!!st.liked;shuffle=!!st.shuffle;posMs=st.progressMs||0;durMs=st.durationMs||0;"
+                    + "    th=st.theme||'auto';ac=st.accent||'blue';"
+                    + "  }else{"
+                    + "    p=document.body.classList.contains('playing');loading=false;"
+                    + "    var tEl=document.querySelector('#mini .meta b'),aEl=document.querySelector('#mini .meta small'),covEl=document.querySelector('#mini .cov');"
+                    + "    hasTrack=!!tEl;"
+                    + "    var favEl=document.querySelector('#np [data-act=\"fav\"],.row.on [data-act=\"fav\"]'),shufEl=document.querySelector('#np [data-act=\"shuffle\"]');"
+                    + "    var tCur=document.getElementById('tcur'),tDur=document.getElementById('tdur');"
+                    + "    title=tEl?tEl.textContent:'Kesariya';artist=aEl?aEl.textContent:'Arijit Singh, Pritam';"
+                    + "    artUrl=extractBg(covEl)||'https://i.ytimg.com/vi/BddP6PYo2gs/hqdefault.jpg';"
+                    + "    liked=!!(favEl&&favEl.getAttribute('aria-pressed')==='true');shuffle=!!(shufEl&&shufEl.getAttribute('aria-pressed')==='true');"
+                    + "    posMs=parseMmSs(tCur?tCur.textContent:'');durMs=parseMmSs(tDur?tDur.textContent:'')||(tEl?0:268000);"
+                    + "    th=document.documentElement.getAttribute('data-theme')||'auto';ac=document.documentElement.getAttribute('data-accent')||'blue';"
+                    + "  }"
+                    + "  var k=(p?'1':'0')+'|'+(loading?'1':'0')+'|'+(hasTrack?'1':'0')+'|'+title+'|'+artist+'|'+liked+'|'+shuffle+'|'+th+'|'+ac;"
                     + "  var now=Date.now();"
                     + "  if(!force&&k===last&&(!p||now-lastTs<1800))return;"
                     + "  last=k;lastTs=now;"
                     + "  try{"
                     + "    if(window.BeatnestAndroid.syncWidgetState){"
-                    + "      window.BeatnestAndroid.syncWidgetState(JSON.stringify({playing:p,title:title,artist:artist,artUrl:artUrl,liked:liked,shuffle:shuffle,progressMs:posMs,durationMs:durMs,theme:th,accent:ac,quickTracks:quick}));"
+                    + "      window.BeatnestAndroid.syncWidgetState(JSON.stringify({playing:p,loading:loading,hasTrack:hasTrack,title:title,artist:artist,artUrl:artUrl,liked:liked,shuffle:shuffle,progressMs:posMs,durationMs:durMs,theme:th,accent:ac,quickTracks:quick}));"
                     + "    }else{"
                     + "      window.BeatnestAndroid.setPlaybackState(p,title,artist);"
                     + "    }"
                     + "  }catch(e){}"
                     + "}"
+                    + "window.__bnSyncNative=syncPlay;"
                     + "new MutationObserver(function(){syncPlay(true);}).observe(document.body,{attributes:true,attributeFilter:['class']});"
                     + "new MutationObserver(function(){syncPlay(true);}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-accent']});"
                     + "var mini=document.getElementById('mini');"
@@ -179,6 +202,18 @@ public class MainActivity extends AppCompatActivity {
         return true;
     }
 
+    public static void dispatchMediaSeek(long posMs) {
+        MainActivity act = activeInstance.get();
+        if (act == null || act.isFinishing() || act.isDestroyed() || act.webView == null || !act.pageReady) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            if (act.webView != null) {
+                act.webView.evaluateJavascript("window.__bnMediaSeek&&window.__bnMediaSeek(" + posMs + ");", null);
+            }
+        });
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -188,7 +223,7 @@ public class MainActivity extends AppCompatActivity {
         rootContainer = new FrameLayout(this);
         rootContainer.setBackgroundColor(Color.parseColor("#090B14"));
 
-        webView = new WebView(this);
+        webView = new KeepAliveWebView(this);
         webView.setBackgroundColor(Color.parseColor("#090B14"));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         rootContainer.addView(webView, new FrameLayout.LayoutParams(
@@ -299,6 +334,8 @@ public class MainActivity extends AppCompatActivity {
         if (webView == null || action == null) return;
         String cmd;
         if (BeatnestActionReceiver.ACTION_TOGGLE_PLAY.equals(action)) cmd = "toggle";
+        else if (BeatnestActionReceiver.ACTION_PLAY.equals(action)) cmd = "play";
+        else if (BeatnestActionReceiver.ACTION_PAUSE.equals(action) || BeatnestActionReceiver.ACTION_STOP_PLAYBACK.equals(action)) cmd = "pause";
         else if (BeatnestActionReceiver.ACTION_NEXT.equals(action)) cmd = "next";
         else if (BeatnestActionReceiver.ACTION_PREV.equals(action)) cmd = "prev";
         else if (BeatnestActionReceiver.ACTION_TOGGLE_LIKE.equals(action)) cmd = "like";
@@ -648,20 +685,46 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void updatePlaybackService(boolean playing, String title, String artist, @Nullable String artUrl) {
-        if (playing) {
-            ensureNotificationPermissionOnFirstPlay();
+    private void updatePlaybackService(
+            boolean playing,
+            boolean loading,
+            boolean hasTrack,
+            String title,
+            String artist,
+            @Nullable String artUrl,
+            long posMs,
+            long durMs
+    ) {
+        if (webView != null) {
+            webView.keepAlive = playing || loading;
+        }
+        if (playing || loading || (hasTrack && playbackServiceActive)) {
+            if (playing) {
+                ensureNotificationPermissionOnFirstPlay();
+            }
+            boolean wasActive = playbackServiceActive;
             playbackServiceActive = true;
             Intent i = new Intent(this, PlaybackService.class);
-            i.setAction(PlaybackService.ACTION_START);
+            i.setAction((playing || loading) ? PlaybackService.ACTION_START : PlaybackService.ACTION_PAUSE);
             i.putExtra(PlaybackService.EXTRA_TITLE, title);
             i.putExtra(PlaybackService.EXTRA_ARTIST, artist);
             if (artUrl != null) {
                 i.putExtra(PlaybackService.EXTRA_ART_URL, artUrl);
             }
+            i.putExtra(PlaybackService.EXTRA_POS_MS, posMs);
+            i.putExtra(PlaybackService.EXTRA_DUR_MS, durMs);
+            i.putExtra(PlaybackService.EXTRA_LOADING, loading);
             try {
-                ContextCompat.startForegroundService(this, i);
-            } catch (Throwable ignored) {
+                if (!wasActive) {
+                    ContextCompat.startForegroundService(this, i);
+                } else {
+                    startService(i);
+                }
+            } catch (Throwable t) {
+                try {
+                    ContextCompat.startForegroundService(this, i);
+                } catch (Throwable ignored) {
+                }
             }
         } else if (playbackServiceActive) {
             playbackServiceActive = false;
@@ -694,6 +757,7 @@ public class MainActivity extends AppCompatActivity {
         BeatnestStateStore.updateBasicPlayback(this, false, null, null);
         BeatnestWidgetManager.updateAllWidgets(this);
         if (webView != null) {
+            webView.keepAlive = false;
             webView.destroy();
         }
         super.onDestroy();
@@ -716,7 +780,7 @@ public class MainActivity extends AppCompatActivity {
         public void setPlaybackState(boolean playing, String title, String artist) {
             runOnUiThread(() -> {
                 BeatnestStateStore.updateBasicPlayback(MainActivity.this, playing, title, artist);
-                updatePlaybackService(playing, title, artist, null);
+                updatePlaybackService(playing, false, playing, title, artist, null, 0L, 0L);
                 BeatnestWidgetManager.updateAllWidgets(MainActivity.this);
             });
         }
@@ -725,7 +789,15 @@ public class MainActivity extends AppCompatActivity {
         public void syncWidgetState(String jsonState) {
             runOnUiThread(() -> {
                 BeatnestStateStore.WidgetState state = BeatnestStateStore.saveFromJson(MainActivity.this, jsonState);
-                updatePlaybackService(state.playing, state.title, state.artist, state.artUrl);
+                boolean loading = false;
+                boolean hasTrack = state.playing;
+                try {
+                    JSONObject j = new JSONObject(jsonState);
+                    loading = j.optBoolean("loading", false);
+                    hasTrack = j.optBoolean("hasTrack", state.playing);
+                } catch (Exception ignored) {
+                }
+                updatePlaybackService(state.playing, loading, hasTrack, state.title, state.artist, state.artUrl, state.progressMs, state.durationMs);
                 BeatnestWidgetManager.updateAllWidgets(MainActivity.this);
             });
         }

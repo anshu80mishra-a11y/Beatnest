@@ -7,6 +7,9 @@ import android.content.Intent;
 public class BeatnestActionReceiver extends BroadcastReceiver {
 
     public static final String ACTION_TOGGLE_PLAY = "com.beatnest.app.widget.ACTION_TOGGLE_PLAY";
+    public static final String ACTION_PLAY = "com.beatnest.app.widget.ACTION_PLAY";
+    public static final String ACTION_PAUSE = "com.beatnest.app.widget.ACTION_PAUSE";
+    public static final String ACTION_STOP_PLAYBACK = "com.beatnest.app.widget.ACTION_STOP_PLAYBACK";
     public static final String ACTION_NEXT = "com.beatnest.app.widget.ACTION_NEXT";
     public static final String ACTION_PREV = "com.beatnest.app.widget.ACTION_PREV";
     public static final String ACTION_TOGGLE_LIKE = "com.beatnest.app.widget.ACTION_TOGGLE_LIKE";
@@ -26,6 +29,16 @@ public class BeatnestActionReceiver extends BroadcastReceiver {
         String ctx = intent.getStringExtra(EXTRA_CTX);
 
         if (MainActivity.dispatchRemoteCommand(action, trackId, ctx)) {
+            return;
+        }
+
+        if (ACTION_PAUSE.equals(action) || ACTION_STOP_PLAYBACK.equals(action)) {
+            Intent stopIntent = new Intent(context, PlaybackService.class);
+            stopIntent.setAction(PlaybackService.ACTION_STOP);
+            try {
+                context.startService(stopIntent);
+            } catch (Exception ignored) {
+            }
             return;
         }
 
